@@ -40,7 +40,8 @@ if ($script:DPI -gt 1.25) { $script:DPI = 1.25 }
 if ($script:DPI -lt 0.85) { $script:DPI = 0.85 }
 try { Add-Content $bootLog '2-dpi-ok' } catch { }
 function S([double]$v)  { return [int][Math]::Round($v * $script:DPI) }
-function FS([double]$v) { return [single]($v * $script:DPI) }
+$script:FontScale = 2.0
+function FS([double]$v) { return [single]($v * $script:FontScale) }
 
 $existing = @{}
 if (Test-Path $cfgPath) {
@@ -221,54 +222,46 @@ $form.Height = (S 700)
 $form.StartPosition = 'CenterScreen'
 $form.FormBorderStyle = 'None'
 $form.BackColor = $C_BG
-$form.Font = [System.Drawing.Font]::new($FF_UI, (FS 10))
+$form.Font = [System.Drawing.Font]::new($FF_UI, (FS 10), [System.Drawing.FontStyle]::Regular, [System.Drawing.GraphicsUnit]::Pixel)
 $form.AutoScaleMode = [System.Windows.Forms.AutoScaleMode]::None
-Set-RoundRegion $form (S 14)
 try { Add-Content $bootLog '3-form-created' } catch { }
 
 $W = $form.ClientSize.Width
 
-# ---- 渐变头部(文字与关闭按钮全部 Graphics 自绘, 避免 Label 透明渲染异常/裁切) ----
+# ---- 渐变头部(标题/副标题/关闭按钮全部绘制在渐变上, 无独立色块) ----
+$script:closeHover = $false
 $header = New-Object System.Windows.Forms.Panel
-$header.Left = 0; $header.Top = 0; $header.Width = $W; $header.Height = (S 104)
+$header.Dock = [System.Windows.Forms.DockStyle]::Top
+$header.Height = (S 110)
 $header.Add_Paint({
     param($s, $e)
     $g = $e.Graphics
     $g.SmoothingMode = [System.Drawing.Drawing2D.SmoothingMode]::AntiAlias
     $g.TextRenderingHint = [System.Drawing.Text.TextRenderingHint]::AntiAliasGridFit
     $rect = [System.Drawing.Rectangle]::new(0, 0, $s.Width, $s.Height)
-    $brush = [System.Drawing.Drawing2D.LinearGradientBrush]::new($rect, [System.Drawing.Color]::FromArgb(26, 72, 146), [System.Drawing.Color]::FromArgb(8, 140, 232), [single]15)
+    $brush = [System.Drawing.Drawing2D.LinearGradientBrush]::new($rect, [System.Drawing.Color]::FromArgb(26, 72, 146), [System.Drawing.Color]::FromArgb(16, 118, 212), [single]0)
     $g.FillRectangle($brush, $rect)
     $brush.Dispose()
-    $fTitle = [System.Drawing.Font]::new($FF_UI, (FS 15), [System.Drawing.FontStyle]::Bold)
-    $fSub   = [System.Drawing.Font]::new($FF_UI, (FS 10))
+    $fTitle = [System.Drawing.Font]::new($FF_UI, (FS 15), [System.Drawing.FontStyle]::Bold, [System.Drawing.GraphicsUnit]::Pixel)
+    $fSub   = [System.Drawing.Font]::new($FF_UI, (FS 10), [System.Drawing.FontStyle]::Regular, [System.Drawing.GraphicsUnit]::Pixel)
     $bWhite = New-Object System.Drawing.SolidBrush -ArgumentList ([System.Drawing.Color]::White)
-    $bSub   = New-Object System.Drawing.SolidBrush -ArgumentList ([System.Drawing.Color]::FromArgb(206, 226, 250))
-    $g.DrawString('KMCC杨林校园网无感连接', $fTitle, $bWhite, [single](S 30), [single](S 12))
-    $g.DrawString('昆明城市学院 · 杨林校区 · 开机自动认证', $fSub, $bSub, [single](S 32), [single](S 60))
+    $bSub   = New-Object System.Drawing.SolidBrush -ArgumentList ([System.Drawing.Color]::FromArgb(210, 230, 252))
+    $g.DrawString('KMCC杨林校园网无感连接', $fTitle, $bWhite, [single](S 28), [single](S 16))
+    $g.DrawString('昆明城市学院 · 杨林校区 · 开机自动认证', $fSub, $bSub, [single](S 30), [single](S 62))
     $fTitle.Dispose(); $fSub.Dispose(); $bWhite.Dispose(); $bSub.Dispose()
-})
-$form.Controls.Add($header)
-
-# 关闭按钮(自绘 X, 不依赖字符渲染)
-$btnClose = New-Object System.Windows.Forms.Panel
-$btnClose.Left = ($W - (S 46)); $btnClose.Top = (S 12); $btnClose.Width = (S 30); $btnClose.Height = (S 30)
-$btnClose.BackColor = [System.Drawing.Color]::FromArgb(30, 78, 152)
-$btnClose.Cursor = 'Hand'
-$btnClose.Add_Paint({
-    param($s, $e)
-    $g = $e.Graphics
-    $g.SmoothingMode = [System.Drawing.Drawing2D.SmoothingMode]::AntiAlias
-    $pen = New-Object System.Drawing.Pen -ArgumentList ([System.Drawing.Color]::FromArgb(234, 242, 254)),([single](S 2))
-    $m = (S 9)
-    $g.DrawLine($pen, $m, $m, ($s.Width - $m), ($s.Height - $m))
-    $g.DrawLine($pen, ($s.Width - $m), $m, $m, ($s.Height - $m))
+    $bx = $s.Width - (S 30) - (S 24); $by = (S 12); $bw = (S 24)
+    if ($script:closeHover) {
+        $hb = New-Object System.Drawing.SolidBrush -ArgumentList ([System.Drawing.Color]::FromArgb(206, 66, 66))
+        $g.FillEllipse($hb, $bx, $by, $bw, $bw)
+        $hb.Dispose()
+    }
+    $pen = New-Object System.Drawing.Pen -ArgumentList ([System.Drawing.Color]::FromArgb(238, 246, 255)),([single](S 1.8))
+    $m = (S 7)
+    $g.DrawLine($pen, ($bx + $m), ($by + $m), ($bx + $bw - $m), ($by + $bw - $m))
+    $g.DrawLine($pen, ($bx + $bw - $m), ($by + $m), ($bx + $m), ($by + $bw - $m))
     $pen.Dispose()
 })
-$btnClose.Add_MouseEnter({ $btnClose.BackColor = [System.Drawing.Color]::FromArgb(214, 66, 66); $btnClose.Invalidate() })
-$btnClose.Add_MouseLeave({ $btnClose.BackColor = [System.Drawing.Color]::FromArgb(30, 78, 152); $btnClose.Invalidate() })
-$btnClose.Add_Click({ $form.Close() })
-$header.Controls.Add($btnClose)
+$form.Controls.Add($header)
 
 $script:dragOffset = $null
 $header.Add_MouseDown({
@@ -277,26 +270,39 @@ $header.Add_MouseDown({
 })
 $header.Add_MouseMove({
     param($s, $e)
+    $bx = $s.Width - (S 30) - (S 24)
+    $hover = ($e.X -ge $bx -and $e.X -le ($bx + (S 24)) -and $e.Y -ge (S 12) -and $e.Y -le ((S 12) + (S 24)))
+    if ($hover -ne $script:closeHover) {
+        $script:closeHover = $hover
+        $s.Cursor = if ($hover) { [System.Windows.Forms.Cursors]::Hand } else { [System.Windows.Forms.Cursors]::Default }
+        $s.Invalidate()
+    }
     if ($null -ne $script:dragOffset) {
         $form.Left = $form.Left + $e.X - $script:dragOffset.X
         $form.Top = $form.Top + $e.Y - $script:dragOffset.Y
     }
 })
 $header.Add_MouseUp({ $script:dragOffset = $null })
+$header.Add_MouseClick({
+    param($s, $e)
+    $bx = $s.Width - (S 30) - (S 24)
+    if ($e.X -ge $bx -and $e.X -le ($bx + (S 24)) -and $e.Y -ge (S 12) -and $e.Y -le ((S 12) + (S 24))) { $form.Close() }
+})
 
 # ---- 输入区 ----
-function New-Field([string]$caption, [int]$y, [string]$value, [bool]$isPwd) {
+function New-Field([string]$caption, [int]$y, [string]$value, [bool]$isPwd, [bool]$showEye = $false) {
     $lbl = New-Object System.Windows.Forms.Label
     $lbl.Text = $caption
     $lbl.Left = (S 30); $lbl.Top = $y; $lbl.Width = (S 280); $lbl.Height = (S 30); $lbl.TextAlign = 'MiddleLeft'
-    $lbl.Font = [System.Drawing.Font]::new($FF_UI, (FS 10))
+    $lbl.Font = [System.Drawing.Font]::new($FF_UI, (FS 10), [System.Drawing.FontStyle]::Regular, [System.Drawing.GraphicsUnit]::Pixel)
     $lbl.ForeColor = $C_MUTED
     $form.Controls.Add($lbl)
 
     $wrap = New-Object System.Windows.Forms.Panel
     $wrap.Left = (S 26); $wrap.Top = ($y + (S 28)); $wrap.Width = ($W - (S 52)); $wrap.Height = (S 46)
     $wrap.BackColor = [System.Drawing.Color]::White
-    $wrap.Padding = New-Object System.Windows.Forms.Padding -ArgumentList (S 14),(S 11),(S 14),0
+    $rpad = if ($showEye) { 48 } else { 14 }
+    $wrap.Padding = New-Object System.Windows.Forms.Padding -ArgumentList (S 14),(S 11),(S $rpad),0
     $wrap.Add_Paint({
         param($s, $e)
         $pen = New-Object System.Drawing.Pen -ArgumentList $C_LINE,1
@@ -309,16 +315,50 @@ function New-Field([string]$caption, [int]$y, [string]$value, [bool]$isPwd) {
     $tb.BorderStyle = 'None'
     $tb.Dock = 'Fill'
     $tb.Text = $value
-    $tb.Font = [System.Drawing.Font]::new($FF_UI, (FS 12))
+    $tb.Font = [System.Drawing.Font]::new($FF_UI, (FS 12), [System.Drawing.FontStyle]::Regular, [System.Drawing.GraphicsUnit]::Pixel)
     $tb.BackColor = [System.Drawing.Color]::White
     $tb.ForeColor = $C_TEXT
     if ($isPwd) { $tb.UseSystemPasswordChar = $true }
     $wrap.Controls.Add($tb)
+
+    if ($showEye) {
+        $script:pwdVisible = $false
+        $eye = New-Object System.Windows.Forms.Panel
+        $eye.Left = $wrap.Width - (S 44); $eye.Top = (S 6)
+        $eye.Width = (S 34); $eye.Height = (S 34)
+        $eye.BackColor = [System.Drawing.Color]::White
+        $eye.Cursor = 'Hand'
+        $eye.Add_Paint({
+            param($s, $e)
+            $g = $e.Graphics
+            $g.SmoothingMode = [System.Drawing.Drawing2D.SmoothingMode]::AntiAlias
+            $col = [System.Drawing.Color]::FromArgb(118, 126, 142)
+            $pen = New-Object System.Drawing.Pen -ArgumentList $col,([single](S 1.5))
+            $br  = New-Object System.Drawing.SolidBrush -ArgumentList $col
+            $cx = [double]$s.Width / 2.0
+            $cy = [double]$s.Height / 2.0
+            $ew = [double](S 18); $eh = [double](S 10)
+            $g.DrawEllipse($pen, ($cx - $ew/2), ($cy - $eh/2), $ew, $eh)
+            $pr = [double](S 3)
+            $g.FillEllipse($br, ($cx - $pr), ($cy - $pr), ($pr*2), ($pr*2))
+            if (-not $script:pwdVisible) {
+                $g.DrawLine($pen, ($cx - $ew/2), ($cy + $eh/2), ($cx + $ew/2), ($cy - $eh/2))
+            }
+            $pen.Dispose(); $br.Dispose()
+        })
+        $eye.Add_Click({
+            $script:pwdVisible = -not $script:pwdVisible
+            $tb.UseSystemPasswordChar = -not $script:pwdVisible
+            $eye.Invalidate()
+        })
+        $wrap.Controls.Add($eye)
+        $eye.BringToFront()
+    }
     return $tb
 }
 
-$tbUser = New-Field '上网账号' (S 110) $existing['Account'] $false
-$tbPwd  = New-Field '上网密码' (S 190) $existing['Password'] $true
+$tbUser = New-Field '上网账号' (S 110) $existing['Account'] $false $false
+$tbPwd  = New-Field '上网密码' (S 190) $existing['Password'] $true $true
 
 # ---- 主按钮 ----
 $btnInstall = New-Object System.Windows.Forms.Button
@@ -330,7 +370,7 @@ $btnInstall.FlatAppearance.MouseOverBackColor = $C_PRIM_HO
 $btnInstall.FlatAppearance.MouseDownBackColor = $C_PRIM_DN
 $btnInstall.BackColor = $C_PRIMARY
 $btnInstall.ForeColor = [System.Drawing.Color]::White
-$btnInstall.Font = [System.Drawing.Font]::new($FF_UI, (FS 13), [System.Drawing.FontStyle]::Bold)
+$btnInstall.Font = [System.Drawing.Font]::new($FF_UI, (FS 13), [System.Drawing.FontStyle]::Bold, [System.Drawing.GraphicsUnit]::Pixel)
 $btnInstall.UseCompatibleTextRendering = $true
 $btnInstall.Cursor = 'Hand'
 Set-RoundRegion $btnInstall (S 10)
@@ -340,7 +380,7 @@ $form.Controls.Add($btnInstall)
 $lblLog = New-Object System.Windows.Forms.Label
 $lblLog.Text = '运行日志'
 $lblLog.Left = (S 30); $lblLog.Top = (S 334); $lblLog.Width = (S 280); $lblLog.Height = (S 30); $lblLog.TextAlign = 'MiddleLeft'
-$lblLog.Font = [System.Drawing.Font]::new($FF_UI, (FS 10))
+$lblLog.Font = [System.Drawing.Font]::new($FF_UI, (FS 10), [System.Drawing.FontStyle]::Regular, [System.Drawing.GraphicsUnit]::Pixel)
 $lblLog.UseCompatibleTextRendering = $true
 $lblLog.ForeColor = $C_MUTED
 $form.Controls.Add($lblLog)
@@ -351,7 +391,7 @@ $rtb.ReadOnly = $true
 $rtb.BackColor = $C_LOG_BG
 $rtb.ForeColor = [System.Drawing.Color]::FromArgb(206, 212, 224)
 $rtb.BorderStyle = 'None'
-$rtb.Font = [System.Drawing.Font]::new($FF_MONO, (FS 10))
+$rtb.Font = [System.Drawing.Font]::new($FF_MONO, (FS 10), [System.Drawing.FontStyle]::Regular, [System.Drawing.GraphicsUnit]::Pixel)
 $rtb.ScrollBars = 'Vertical'
 $form.Controls.Add($rtb)
 Set-RoundRegion $rtb (S 8)
@@ -365,7 +405,7 @@ $btnAdv.FlatAppearance.BorderSize = 0
 $btnAdv.TextAlign = 'MiddleLeft'
 $btnAdv.BackColor = $C_BG
 $btnAdv.ForeColor = $C_MUTED
-$btnAdv.Font = [System.Drawing.Font]::new($FF_UI, (FS 10))
+$btnAdv.Font = [System.Drawing.Font]::new($FF_UI, (FS 10), [System.Drawing.FontStyle]::Regular, [System.Drawing.GraphicsUnit]::Pixel)
 $btnAdv.UseCompatibleTextRendering = $true
 $btnAdv.Cursor = 'Hand'
 $form.Controls.Add($btnAdv)
@@ -379,7 +419,7 @@ $form.Controls.Add($pnlAdv)
 $lblPreset = New-Object System.Windows.Forms.Label
 $lblPreset.Text = '学校预设'
 $lblPreset.Left = 0; $lblPreset.Top = 0; $lblPreset.Width = (S 76); $lblPreset.Height = (S 24)
-$lblPreset.Font = [System.Drawing.Font]::new($FF_UI, (FS 10))
+$lblPreset.Font = [System.Drawing.Font]::new($FF_UI, (FS 10), [System.Drawing.FontStyle]::Regular, [System.Drawing.GraphicsUnit]::Pixel)
 $lblPreset.UseCompatibleTextRendering = $true
 $lblPreset.ForeColor = $C_MUTED
 $pnlAdv.Controls.Add($lblPreset)
@@ -387,7 +427,7 @@ $pnlAdv.Controls.Add($lblPreset)
 $cbPreset = New-Object System.Windows.Forms.ComboBox
 $cbPreset.Left = (S 80); $cbPreset.Top = 0; $cbPreset.Width = (S 300); $cbPreset.Height = (S 28)
 $cbPreset.DropDownStyle = 'DropDownList'
-$cbPreset.Font = [System.Drawing.Font]::new($FF_UI, (FS 10))
+$cbPreset.Font = [System.Drawing.Font]::new($FF_UI, (FS 10), [System.Drawing.FontStyle]::Regular, [System.Drawing.GraphicsUnit]::Pixel)
 foreach ($p in $presets) { [void]$cbPreset.Items.Add($p.Name) }
 $cbPreset.SelectedIndex = 0
 $pnlAdv.Controls.Add($cbPreset)
@@ -395,7 +435,7 @@ $pnlAdv.Controls.Add($cbPreset)
 $lblPortal = New-Object System.Windows.Forms.Label
 $lblPortal.Text = '门户地址'
 $lblPortal.Left = 0; $lblPortal.Top = (S 40); $lblPortal.Width = (S 76); $lblPortal.Height = (S 24)
-$lblPortal.Font = [System.Drawing.Font]::new($FF_UI, (FS 10))
+$lblPortal.Font = [System.Drawing.Font]::new($FF_UI, (FS 10), [System.Drawing.FontStyle]::Regular, [System.Drawing.GraphicsUnit]::Pixel)
 $lblPortal.UseCompatibleTextRendering = $true
 $lblPortal.ForeColor = $C_MUTED
 $pnlAdv.Controls.Add($lblPortal)
@@ -403,14 +443,14 @@ $pnlAdv.Controls.Add($lblPortal)
 $tbPortal = New-Object System.Windows.Forms.TextBox
 $tbPortal.Left = (S 80); $tbPortal.Top = (S 38); $tbPortal.Width = (S 300); $tbPortal.Height = (S 28)
 $tbPortal.BorderStyle = 'FixedSingle'
-$tbPortal.Font = [System.Drawing.Font]::new($FF_UI, (FS 10))
+$tbPortal.Font = [System.Drawing.Font]::new($FF_UI, (FS 10), [System.Drawing.FontStyle]::Regular, [System.Drawing.GraphicsUnit]::Pixel)
 $pnlAdv.Controls.Add($tbPortal)
 
 $lblTip = New-Object System.Windows.Forms.Label
 $lblTip.Text = '留空 = 自动探测；也可从上方预设选择学校'
 $lblTip.Left = (S 80); $lblTip.Top = (S 66); $lblTip.Width = (S 340); $lblTip.Height = (S 20)
 $lblTip.ForeColor = $C_DIM
-$lblTip.Font = [System.Drawing.Font]::new($FF_UI, (FS 9))
+$lblTip.Font = [System.Drawing.Font]::new($FF_UI, (FS 9), [System.Drawing.FontStyle]::Regular, [System.Drawing.GraphicsUnit]::Pixel)
 $lblTip.UseCompatibleTextRendering = $true
 $pnlAdv.Controls.Add($lblTip)
 
@@ -428,7 +468,7 @@ $btnAdv.Add_Click({
 $lblVer = New-Object System.Windows.Forms.Label
 $lblVer.Text = "$AppVersion  ·  Dr.COM  ·  Win10/11"
 $lblVer.Left = (S 26); $lblVer.Top = (S 670); $lblVer.Width = ($W - (S 52)); $lblVer.Height = (S 22)
-$lblVer.Font = [System.Drawing.Font]::new($FF_UI, (FS 9))
+$lblVer.Font = [System.Drawing.Font]::new($FF_UI, (FS 9), [System.Drawing.FontStyle]::Regular, [System.Drawing.GraphicsUnit]::Pixel)
 $lblVer.UseCompatibleTextRendering = $true
 $lblVer.ForeColor = $C_DIM
 $lblVer.TextAlign = 'MiddleCenter'
