@@ -3,402 +3,488 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>KMCC杨林校园网无感连接 · 宣传片</title>
+<title>KMCC杨林校园网无感连接 · 让校园网消失</title>
+<meta name="description" content="昆明城市学院杨林校区校园网无感认证工具。开机自动联网，掉线0.45秒重连，回家自动静默。开源免费。">
 <style>
   :root{
-    --bg:#0a0e17; --panel:#111827; --line:#1f2b3d;
-    --txt:#e8eef8; --muted:#8b9ab0; --accent:#2f9bff; --accent2:#00d2a8;
+    --bg:#070b14; --bg2:#0b1220; --card:#111a2b; --card2:#16223a;
+    --line:#1d2b44; --txt:#eef3fb; --muted:#93a4bd; --dim:#6b7d99;
+    --blue:#2f9bff; --cyan:#00d2a8; --glow:rgba(47,155,255,.35);
   }
   *{box-sizing:border-box;margin:0;padding:0}
+  html{scroll-behavior:smooth}
   body{
-    background:var(--bg); color:var(--txt); min-height:100vh;
+    background:var(--bg);color:var(--txt);
     font-family:'Microsoft YaHei','PingFang SC','Segoe UI',sans-serif;
-    display:flex; align-items:center; justify-content:center; padding:24px;
+    line-height:1.6;overflow-x:hidden;
   }
-  .app{width:100%; max-width:1180px}
-  header{display:flex; align-items:center; justify-content:space-between; margin-bottom:14px; gap:16px}
-  .brand{display:flex; align-items:center; gap:12px}
-  .logo{
-    width:38px;height:38px;border-radius:10px;flex:none;
-    background:linear-gradient(135deg,#1e4e96,#0a8ae2);
-    display:flex;align-items:center;justify-content:center;
-    font-size:18px;font-weight:700;color:#fff;
-    box-shadow:0 4px 18px rgba(10,138,226,.35);
+  a{text-decoration:none;color:inherit}
+  .wrap{max-width:1200px;margin:0 auto;padding:0 24px}
+
+  /* 导航 */
+  nav{
+    position:fixed;top:0;left:0;right:0;z-index:100;height:68px;
+    background:rgba(7,11,20,.82);backdrop-filter:blur(18px);
+    border-bottom:1px solid rgba(255,255,255,.06);
   }
-  .brand h1{font-size:17px;font-weight:600;letter-spacing:.5px}
-  .brand p{font-size:12px;color:var(--muted);margin-top:2px}
-  .gh{
-    color:var(--txt);text-decoration:none;font-size:13px;
-    border:1px solid var(--line);border-radius:8px;padding:8px 14px;
-    background:var(--panel);transition:.2s;white-space:nowrap;
+  .nav-in{max-width:1200px;margin:0 auto;padding:0 24px;height:100%;display:flex;align-items:center;justify-content:space-between}
+  .logo{display:flex;align-items:center;gap:11px;font-size:16px;font-weight:700;letter-spacing:.3px}
+  .logo i{
+    width:34px;height:34px;border-radius:9px;font-style:normal;
+    background:linear-gradient(135deg,#1e4e96,#0a8ae2);color:#fff;
+    display:flex;align-items:center;justify-content:center;font-size:17px;
+    box-shadow:0 3px 16px var(--glow);
   }
-  .gh:hover{border-color:var(--accent);color:var(--accent)}
-  .stage{
-    position:relative;width:100%;aspect-ratio:16/9;
-    background:#050a12;border:1px solid var(--line);border-radius:14px;
-    overflow:hidden;box-shadow:0 20px 60px rgba(0,0,0,.5);
+  .nav-links{display:flex;gap:30px;font-size:14px;color:var(--muted)}
+  .nav-links a:hover{color:var(--txt)}
+  .btn{
+    display:inline-flex;align-items:center;justify-content:center;gap:8px;
+    background:linear-gradient(135deg,#2f9bff,#0a7ce0);color:#fff;
+    border:0;border-radius:9px;padding:11px 22px;font-size:14px;font-weight:600;
+    cursor:pointer;font-family:inherit;transition:.22s;
+    box-shadow:0 6px 22px rgba(47,155,255,.28);
   }
+  .btn:hover{transform:translateY(-2px);box-shadow:0 10px 30px rgba(47,155,255,.4)}
+  .btn.ghost{background:transparent;border:1px solid var(--line);box-shadow:none;color:var(--txt)}
+  .btn.ghost:hover{border-color:var(--blue);color:var(--blue)}
+  .btn.sm{padding:9px 16px;font-size:13px}
+
+  /* Hero */
+  .hero{
+    min-height:100vh;padding-top:68px;display:flex;align-items:center;
+    position:relative;overflow:hidden;
+    background:
+      radial-gradient(ellipse 70% 55% at 78% 18%,rgba(24,110,220,.16),transparent 65%),
+      radial-gradient(ellipse 50% 45% at 12% 88%,rgba(0,210,168,.08),transparent 70%),
+      var(--bg);
+  }
+  .hero-grid{
+    display:grid;grid-template-columns:1fr 1.08fr;gap:56px;align-items:center;
+    padding-top:40px;padding-bottom:40px;
+  }
+  .badge{
+    display:inline-flex;align-items:center;gap:8px;font-size:12px;color:var(--cyan);
+    border:1px solid rgba(0,210,168,.3);border-radius:20px;padding:6px 14px;
+    background:rgba(0,210,168,.06);margin-bottom:22px;
+  }
+  .badge b{width:6px;height:6px;border-radius:50%;background:var(--cyan);box-shadow:0 0 10px var(--cyan)}
+  .hero h1{
+    font-size:clamp(38px,4.3vw,60px);line-height:1.18;font-weight:800;
+    letter-spacing:-1px;margin-bottom:20px;
+  }
+  .hero h1 em{
+    font-style:normal;
+    background:linear-gradient(100deg,#5fb4ff,#00d2a8);
+    -webkit-background-clip:text;background-clip:text;color:transparent;
+  }
+  .hero .lead{font-size:17px;color:var(--muted);margin-bottom:30px;max-width:520px;line-height:1.85}
+  .hero-actions{display:flex;gap:14px;flex-wrap:wrap;margin-bottom:34px}
+  .stats{display:flex;gap:38px;flex-wrap:wrap}
+  .stat b{display:block;font-size:28px;font-weight:800;color:var(--txt);letter-spacing:-.5px}
+  .stat span{font-size:12px;color:var(--dim)}
+  .stat b i{font-style:normal;font-size:15px;color:var(--blue);margin-left:2px}
+
+  /* 视频卡 */
+  .video-card{
+    background:var(--card);border:1px solid var(--line);border-radius:16px;
+    overflow:hidden;box-shadow:0 30px 80px rgba(0,0,0,.55);
+  }
+  .video-top{
+    display:flex;align-items:center;justify-content:space-between;
+    padding:11px 16px;border-bottom:1px solid var(--line);font-size:12px;color:var(--muted);
+  }
+  .video-top .dots{display:flex;gap:6px}
+  .video-top .dots i{width:9px;height:9px;border-radius:50%;display:block}
+  .video-top .dots i:nth-child(1){background:#ff5f57}
+  .video-top .dots i:nth-child(2){background:#febc2e}
+  .video-top .dots i:nth-child(3){background:#28c840}
+  .stage{position:relative;width:100%;aspect-ratio:16/9;background:#050a12}
   canvas{display:block;width:100%;height:100%}
-  .controls{
-    display:flex;align-items:center;gap:14px;margin-top:14px;
-    background:var(--panel);border:1px solid var(--line);
-    border-radius:12px;padding:12px 16px;
+  .video-ctrl{display:flex;align-items:center;gap:12px;padding:11px 16px;border-top:1px solid var(--line)}
+  .video-ctrl button{
+    background:#1b2740;color:var(--txt);border:0;border-radius:7px;
+    padding:7px 14px;font-size:12px;cursor:pointer;font-family:inherit;
   }
-  button{
-    background:var(--accent);color:#fff;border:0;border-radius:8px;
-    padding:9px 18px;font-size:13px;cursor:pointer;font-family:inherit;
-    font-weight:600;transition:.2s;
+  .video-ctrl button:hover{background:#253554}
+  .bar{flex:1;height:4px;background:#1b2740;border-radius:2px;cursor:pointer;position:relative}
+  .bar i{position:absolute;left:0;top:0;height:100%;width:0;background:linear-gradient(90deg,var(--blue),var(--cyan));border-radius:2px}
+  .vtime{font-size:11px;color:var(--dim);font-variant-numeric:tabular-nums;min-width:82px;text-align:right}
+
+  /* 通用 section */
+  section{padding:96px 0}
+  .sec-head{text-align:center;margin-bottom:52px}
+  .sec-head .kicker{font-size:13px;color:var(--blue);font-weight:600;letter-spacing:2px;margin-bottom:12px}
+  .sec-head h2{font-size:clamp(28px,3vw,40px);font-weight:800;letter-spacing:-.5px;margin-bottom:14px}
+  .sec-head p{color:var(--muted);font-size:15px;max-width:640px;margin:0 auto;line-height:1.8}
+
+  /* 特性 */
+  .features{background:var(--bg2);border-top:1px solid var(--line);border-bottom:1px solid var(--line)}
+  .f-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:20px}
+  .f-card{
+    background:var(--card);border:1px solid var(--line);border-radius:14px;
+    padding:30px 26px;transition:.25s;position:relative;overflow:hidden;
   }
-  button:hover{filter:brightness(1.12)}
-  button.ghost{background:#1b2740;color:var(--txt)}
-  .bar{flex:1;height:5px;background:#1b2740;border-radius:3px;cursor:pointer;position:relative}
-  .bar i{position:absolute;left:0;top:0;height:100%;background:linear-gradient(90deg,var(--accent),var(--accent2));border-radius:3px;width:0}
-  .time{font-size:12px;color:var(--muted);font-variant-numeric:tabular-nums;min-width:96px;text-align:right}
-  .tags{display:flex;gap:8px;margin-top:12px;flex-wrap:wrap}
-  .tag{font-size:12px;color:var(--muted);border:1px solid var(--line);border-radius:20px;padding:5px 12px}
-  .tip{font-size:12px;color:var(--muted);margin-top:12px;line-height:1.7}
-  @media(max-width:640px){header h1{font-size:14px}.gh{font-size:12px;padding:7px 10px}.controls{gap:8px;padding:10px}button{padding:8px 12px}}
+  .f-card:hover{transform:translateY(-5px);border-color:rgba(47,155,255,.45);background:var(--card2)}
+  .f-card .ic{
+    width:48px;height:48px;border-radius:12px;display:flex;align-items:center;justify-content:center;
+    font-size:23px;margin-bottom:20px;
+    background:linear-gradient(135deg,rgba(47,155,255,.22),rgba(0,210,168,.08));
+    border:1px solid rgba(47,155,255,.2);
+  }
+  .f-card h3{font-size:18px;margin-bottom:10px;font-weight:700}
+  .f-card p{font-size:14px;color:var(--muted);line-height:1.8}
+
+  /* 数字 */
+  .numbers{display:grid;grid-template-columns:repeat(4,1fr);gap:18px;text-align:center}
+  .num{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:32px 16px}
+  .num b{display:block;font-size:44px;font-weight:800;letter-spacing:-2px;margin-bottom:8px;
+    background:linear-gradient(100deg,#6fc0ff,#00d2a8);-webkit-background-clip:text;background-clip:text;color:transparent}
+  .num span{font-size:13px;color:var(--muted)}
+  .num small{display:block;font-size:11px;color:var(--dim);margin-top:6px}
+
+  /* 人群 */
+  .audience{background:var(--bg2);border-top:1px solid var(--line);border-bottom:1px solid var(--line)}
+  .a-grid{display:grid;grid-template-columns:repeat(4,1fr);gap:18px}
+  .a-card{text-align:center;padding:30px 18px;background:var(--card);border:1px solid var(--line);border-radius:14px}
+  .a-card .em{font-size:40px;margin-bottom:14px;display:block}
+  .a-card h4{font-size:16px;margin-bottom:8px}
+  .a-card p{font-size:13px;color:var(--muted);line-height:1.75}
+
+  /* 工作流 */
+  .flow{display:grid;grid-template-columns:repeat(4,1fr);gap:14px;position:relative}
+  .step{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:26px 20px;position:relative}
+  .step .n{
+    position:absolute;top:-13px;left:20px;width:26px;height:26px;border-radius:50%;
+    background:linear-gradient(135deg,#2f9bff,#0a7ce0);color:#fff;
+    display:flex;align-items:center;justify-content:center;font-size:12px;font-weight:700;
+  }
+  .step h4{font-size:15px;margin:8px 0 8px}
+  .step p{font-size:12.5px;color:var(--muted);line-height:1.7}
+
+  /* CTA */
+  .cta{text-align:center;padding:100px 0;position:relative;overflow:hidden}
+  .cta::before{
+    content:'';position:absolute;inset:0;
+    background:radial-gradient(ellipse 55% 80% at 50% 50%,rgba(47,155,255,.14),transparent 70%);
+    pointer-events:none;
+  }
+  .cta h2{font-size:clamp(30px,3.4vw,44px);font-weight:800;margin-bottom:16px;position:relative}
+  .cta p{color:var(--muted);font-size:16px;margin-bottom:30px;position:relative}
+  .cta .btns{display:flex;gap:14px;justify-content:center;flex-wrap:wrap;position:relative}
+
+  /* 页脚 */
+  footer{border-top:1px solid var(--line);padding:34px 0;color:var(--dim);font-size:13px}
+  .foot-in{display:flex;justify-content:space-between;gap:20px;flex-wrap:wrap;align-items:center}
+  .foot-in a:hover{color:var(--blue)}
+
+  .reveal{opacity:0;transform:translateY(24px);transition:opacity .65s ease,transform .65s ease}
+  .reveal.on{opacity:1;transform:none}
+
+  @media(max-width:980px){
+    .hero-grid{grid-template-columns:1fr;gap:36px}
+    .nav-links{display:none}
+    .f-grid,.num,.a-grid,.flow{grid-template-columns:repeat(2,1fr)}
+  }
+  @media(max-width:600px){
+    .f-grid,.num,.a-grid,.flow{grid-template-columns:1fr}
+    section{padding:64px 0}
+    .stats{gap:22px}
+    .hero h1{font-size:34px}
+  }
 </style>
 </head>
 <body>
-<div class="app">
-  <header>
-    <div class="brand">
-      <div class="logo">K</div>
-      <div>
-        <h1>KMCC杨林校园网无感连接</h1>
-        <p>校友推荐 · 代码生成的宣传片</p>
+
+<nav>
+  <div class="nav-in">
+    <div class="logo"><i>K</i> KMCC杨林校园网无感连接</div>
+    <div class="nav-links">
+      <a href="#features">产品优势</a>
+      <a href="#numbers">性能</a>
+      <a href="#audience">适用人群</a>
+      <a href="#how">工作原理</a>
+    </div>
+    <a class="btn sm" href="https://github.com/Lokeily/kmcc-campus-autologin" target="_blank">GitHub 下载</a>
+  </div>
+</nav>
+
+<!-- Hero -->
+<header class="hero">
+  <div class="wrap hero-grid">
+    <div class="hero-text">
+      <div class="badge"><b></b> 昆明城市学院 · 杨林校区 · 开源免费</div>
+      <h1>让校园网<br><em>彻底消失</em></h1>
+      <p class="lead">开机自动联网，掉线 0.45 秒抢回，回家自动静默。<br>只填一次账号密码，剩下的交给它。</p>
+      <div class="hero-actions">
+        <a class="btn" href="https://github.com/Lokeily/kmcc-campus-autologin/releases" target="_blank">免费下载 exe →</a>
+        <a class="btn ghost" href="#how">了解原理</a>
+      </div>
+      <div class="stats">
+        <div class="stat"><b>0.45<i>s</i></b><span>断线重连</span></div>
+        <div class="stat"><b>0.1<i>s</i></b><span>巡检间隔</span></div>
+        <div class="stat"><b>84<i>MB</i></b><span>内存占用</span></div>
+        <div class="stat"><b>0<i>依赖</i></b><span>纯 PowerShell</span></div>
       </div>
     </div>
-    <a class="gh" href="https://github.com/Lokeily/kmcc-campus-autologin" target="_blank">GitHub 主页 →</a>
-  </header>
 
-  <div class="stage">
-    <canvas id="c" width="1600" height="900"></canvas>
+    <div class="video-card">
+      <div class="video-top">
+        <div class="dots"><i></i><i></i><i></i></div>
+        <span>产品宣传片 · 自动生成播放</span>
+        <span>40s</span>
+      </div>
+      <div class="stage"><canvas id="c" width="1600" height="900"></canvas></div>
+      <div class="video-ctrl">
+        <button id="play">暂停</button>
+        <button id="replay">重播</button>
+        <div class="bar" id="bar"><i id="prog"></i></div>
+        <div class="vtime" id="vtime">00:00 / 00:40</div>
+      </div>
+    </div>
   </div>
+</header>
 
-  <div class="controls">
-    <button id="play">暂停</button>
-    <button id="replay" class="ghost">重播</button>
-    <div class="bar" id="bar"><i id="prog"></i></div>
-    <div class="time" id="time">00:00 / 00:40</div>
+<!-- 产品优势 -->
+<section class="features" id="features">
+  <div class="wrap">
+    <div class="sec-head reveal">
+      <div class="kicker">WHY IT MATTERS</div>
+      <h2>它到底解决了什么</h2>
+      <p>针对杨林校区 Dr.COM 认证深度调优，把"连校园网"这件事，从每一步都要管，变成完全不用管。</p>
+    </div>
+    <div class="f-grid">
+      <div class="f-card reveal"><div class="ic">⚡</div><h3>开机即联网</h3><p>注册 SYSTEM 级开机任务，在登录界面出现之前就完成认证。等你输完密码进桌面，网早就通了。</p></div>
+      <div class="f-card reveal"><div class="ic">⟳</div><h3>0.45 秒秒级重连</h3><p>0.1 秒 TCP 巡检 + 双次确认，被网关踢下线后立刻抢回。团战、排位、直播几乎感知不到断线。</p></div>
+      <div class="f-card reveal"><div class="ic">⌂</div><h3>回家自动静默</h3><p>按 IP 网段判断在校还是在家。不在校园网就进入低频休眠，不登录、不刷日志、不折腾。</p></div>
+      <div class="f-card reveal"><div class="ic">✨</div><h3>免设置极简配置</h3><p>只填账号密码。门户地址、WiFi 名称、MD5 认证参数、校园网段，全部自动检测。</p></div>
+      <div class="f-card reveal"><div class="ic">🎨</div><h3>现代化图形界面</h3><p>扁平化设计、高 DPI 自适应、彩色运行日志、密码显隐小眼睛。高级设置还支持切换其他学校。</p></div>
+      <div class="f-card reveal"><div class="ic">🔒</div><h3>隐私优先</h3><p>纯本机运行，账号密码只存在你自己的 config.json。安装包是空白配置模板，不含任何人的凭证。</p></div>
+    </div>
   </div>
+</section>
 
-  <div class="tags">
-    <span class="tag">▶ 纯代码绘制 · 无 AI 生成</span>
-    <span class="tag">开机自动联网</span>
-    <span class="tag">0.45 秒断线重连</span>
-    <span class="tag">回家自动静默</span>
-    <span class="tag">开源免费 · 本机存储</span>
+<!-- 性能数字 -->
+<section id="numbers">
+  <div class="wrap">
+    <div class="sec-head reveal">
+      <div class="kicker">PERFORMANCE</div>
+      <h2>快，是有数据的</h2>
+      <p>杨林校区实测数据。快不是口号，是可以量化的。</p>
+    </div>
+    <div class="numbers">
+      <div class="num reveal"><b>0.45<i style="font-size:20px">s</i></b><span>掉线到恢复</span><small>实测平均值</small></div>
+      <div class="num reveal"><b>0.1<i style="font-size:20px">s</i></b><span>巡检间隔</span><small>亚秒级监测</small></div>
+      <div class="num reveal"><b>84<i style="font-size:20px">MB</i></b><span>内存占用</span><small>常驻后台</small></div>
+      <div class="num reveal"><b>0.1<i style="font-size:20px">%</i></b><span>CPU 占用</span><small>几乎无感</small></div>
+    </div>
   </div>
-  <p class="tip">这个宣传片由 Canvas 逐帧实时绘制（不是视频文件），所以中文清晰、任意缩放不模糊。想导出 MP4？全屏后用录屏工具录制即可。</p>
-</div>
+</section>
+
+<!-- 适用人群 -->
+<section class="audience" id="audience">
+  <div class="wrap">
+    <div class="sec-head reveal">
+      <div class="kicker">WHO IS IT FOR</div>
+      <h2>谁最适合用</h2>
+      <p>只要你在杨林校区用校园网，它就能帮上忙。尤其是这几类人。</p>
+    </div>
+    <div class="a-grid">
+      <div class="a-card reveal"><span class="em">🎮</span><h4>游戏玩家</h4><p>0.45 秒重连，团战中途被踢也能救回来，不用再跟队友解释"我掉线了"。</p></div>
+      <div class="a-card reveal"><span class="em">📚</span><h4>在校学生</h4><p>开机不用手动登录，宿舍、教室、图书馆之间切换网络全自动。</p></div>
+      <div class="a-card reveal"><span class="em">💼</span><h4>直播 / 会议党</h4><p>直播、网课、腾讯会议期间掉线重连极快，不会出现明显卡顿黑屏。</p></div>
+      <div class="a-card reveal"><span class="em">🎓</span><h4>毕业校友</h4><p>回学校办事、考研留校时，装一次就能自动连上，不用再问学弟学妹密码。</p></div>
+    </div>
+  </div>
+</section>
+
+<!-- 工作原理 -->
+<section id="how">
+  <div class="wrap">
+    <div class="sec-head reveal">
+      <div class="kicker">HOW IT WORKS</div>
+      <h2>四步，全自动</h2>
+      <p>从开机到联网，全程不需要你动手。</p>
+    </div>
+    <div class="flow">
+      <div class="step reveal"><span class="n">1</span><h4>开机自启</h4><p>SYSTEM 级任务在登录界面出现前就运行，无需手动启动任何程序。</p></div>
+      <div class="step reveal"><span class="n">2</span><h4>位置判定</h4><p>按 IP 网段或门户可达性判断在校/在家。在家立刻休眠，不打扰。</p></div>
+      <div class="step reveal"><span class="n">3</span><h4>自动认证</h4><p>抓取门户 JS 自动提取 pid/calg，MD5 变换密码后提交登录请求。</p></div>
+      <div class="step reveal"><span class="n">4</span><h4>秒级守护</h4><p>0.1 秒巡检 TCP，确认掉线立即抢回，退避策略避免频繁重试。</p></div>
+    </div>
+  </div>
+</section>
+
+<!-- CTA -->
+<section class="cta">
+  <div class="wrap">
+    <h2 class="reveal">杨林校区的同学，用起来</h2>
+    <p class="reveal">开源免费，Windows 10/11 直接可用。<br>有问题欢迎提 Issue，也欢迎适配其他校区的 PR。</p>
+    <div class="btns reveal">
+      <a class="btn" href="https://github.com/Lokeily/kmcc-campus-autologin/releases" target="_blank">下载安装包 →</a>
+      <a class="btn ghost" href="https://github.com/Lokeily/kmcc-campus-autologin" target="_blank">查看源码</a>
+    </div>
+  </div>
+</section>
+
+<footer>
+  <div class="wrap foot-in">
+    <div>KMCC杨林校园网无感连接 · MIT License · 开源免费</div>
+    <div>
+      <a href="https://github.com/Lokeily/kmcc-campus-autologin" target="_blank">GitHub</a> ·
+      <a href="https://github.com/Lokeily/kmcc-campus-autologin/issues" target="_blank">反馈问题</a>
+    </div>
+  </div>
+</footer>
 
 <script>
-const cv = document.getElementById('c');
-const ctx = cv.getContext('2d');
-const W = 1600, H = 900;
-const TOTAL = 40;
+/* ============ Canvas 宣传片（代码逐帧绘制） ============ */
+const cv=document.getElementById('c'),ctx=cv.getContext('2d');
+const W=1600,H=900,TOTAL=40;
+const playBtn=document.getElementById('play'),replayBtn=document.getElementById('replay');
+const prog=document.getElementById('prog'),vtime=document.getElementById('vtime'),bar=document.getElementById('bar');
+let t=0,playing=true,last=performance.now();
 
-const playBtn = document.getElementById('play');
-const replayBtn = document.getElementById('replay');
-const prog = document.getElementById('prog');
-const timeEl = document.getElementById('time');
-const bar = document.getElementById('bar');
-
-let t = 0, playing = true, last = performance.now();
-
-// 缓动
-const ease = {
-  out: x => 1 - Math.pow(1-x, 3),
-  inOut: x => x<.5 ? 4*x*x*x : 1-Math.pow(-2*x+2,3)/2,
-  back: x => { const c1=1.70158,c3=c1+1; return 1+c3*Math.pow(x-1,3)+c1*Math.pow(x-1,2); },
-  elastic: x => { if(x===0||x===1)return x; const c4=2*Math.PI/3; return Math.pow(2,-10*x)*Math.sin((x*10-0.75)*c4)+1; }
-};
-const clamp = (x,a=0,b=1) => Math.max(a,Math.min(b,x));
-const seg = (time, start, dur) => clamp((time-start)/dur);
-function alpha(time, start, inD, end, outD){
-  const a = seg(time,start,inD);
-  const b = 1-seg(time,end,outD);
-  return Math.min(a,b);
-}
-
-// 字体
-const F = (s,w='400') => `${w} ${s}px 'Microsoft YaHei','PingFang SC','Segoe UI',sans-serif`;
-
-// 粒子（固定种子，稳定）
-let seed = 20261128;
-function rnd(){ seed = (seed*9301+49297)%233280; return seed/233280; }
-const parts = Array.from({length:64},()=>({
-  x:rnd()*W, y:rnd()*H, r:rnd()*2.2+.6, sp:rnd()*.28+.08, a:rnd()*.35+.08
-}));
-
-// 圆角矩形
-function rr(x,y,w,h,r){
-  ctx.beginPath();
-  ctx.moveTo(x+r,y); ctx.arcTo(x+w,y,x+w,y+h,r); ctx.arcTo(x+w,y+h,x,y+h,r);
-  ctx.arcTo(x,y+h,x,y,r); ctx.arcTo(x,y,x+w,y,r); ctx.closePath();
-}
-
-// 背景：深蓝渐变 + 网格 + 粒子
+const ease={out:x=>1-Math.pow(1-x,3),inOut:x=>x<.5?4*x*x*x:1-Math.pow(-2*x+2,3)/2,
+  back:x=>{const c1=1.70158,c3=c1+1;return 1+c3*Math.pow(x-1,3)+c1*Math.pow(x-1,2)}};
+const clamp=(x,a=0,b=1)=>Math.max(a,Math.min(b,x));
+const seg=(time,s,d)=>clamp((time-s)/d);
+function alpha(time,s,ind,e,out){return Math.min(seg(time,s,ind),1-seg(time,e,out))}
+const F=(s,w='400')=>`${w} ${s}px 'Microsoft YaHei','PingFang SC','Segoe UI',sans-serif`;
+let seed=20261128;function rnd(){seed=(seed*9301+49297)%233280;return seed/233280}
+const parts=Array.from({length:64},()=>({x:rnd()*W,y:rnd()*H,r:rnd()*2.2+.6,sp:rnd()*.28+.08,a:rnd()*.35+.08}));
+function rr(x,y,w,h,r){ctx.beginPath();ctx.moveTo(x+r,y);ctx.arcTo(x+w,y,x+w,y+h,r);ctx.arcTo(x+w,y+h,x,y+h,r);ctx.arcTo(x,y+h,x,y,r);ctx.arcTo(x,y,x+w,y,r);ctx.closePath()}
 function background(time){
-  const g = ctx.createLinearGradient(0,0,W,H);
-  g.addColorStop(0,'#071124'); g.addColorStop(.5,'#0a1a33'); g.addColorStop(1,'#06101f');
-  ctx.fillStyle=g; ctx.fillRect(0,0,W,H);
-
-  // 光晕
-  const gl = ctx.createRadialGradient(W*.78,H*.2,0,W*.78,H*.2,520);
-  gl.addColorStop(0,'rgba(24,110,220,.18)'); gl.addColorStop(1,'rgba(24,110,220,0)');
-  ctx.fillStyle=gl; ctx.fillRect(0,0,W,H);
-  const gl2 = ctx.createRadialGradient(W*.15,H*.85,0,W*.15,H*.85,440);
-  gl2.addColorStop(0,'rgba(0,210,168,.09)'); gl2.addColorStop(1,'rgba(0,210,168,0)');
-  ctx.fillStyle=gl2; ctx.fillRect(0,0,W,H);
-
-  // 网格
-  ctx.strokeStyle='rgba(120,160,220,.045)'; ctx.lineWidth=1;
-  const off = (time*14)%64;
-  for(let x=-64+off;x<W;x+=64){ ctx.beginPath(); ctx.moveTo(x,0); ctx.lineTo(x,H); ctx.stroke(); }
-  for(let y=-64+off;y<H;y+=64){ ctx.beginPath(); ctx.moveTo(0,y); ctx.lineTo(W,y); ctx.stroke(); }
-
-  // 粒子
-  for(const p of parts){
-    const py = (p.y - time*p.sp*40 % H + H) % H;
-    ctx.fillStyle = `rgba(120,190,255,${p.a})`;
-    ctx.beginPath(); ctx.arc(p.x,py,p.r,0,Math.PI*2); ctx.fill();
-  }
+  const g=ctx.createLinearGradient(0,0,W,H);g.addColorStop(0,'#071124');g.addColorStop(.5,'#0a1a33');g.addColorStop(1,'#06101f');
+  ctx.fillStyle=g;ctx.fillRect(0,0,W,H);
+  const gl=ctx.createRadialGradient(W*.78,H*.2,0,W*.78,H*.2,520);gl.addColorStop(0,'rgba(24,110,220,.18)');gl.addColorStop(1,'rgba(24,110,220,0)');ctx.fillStyle=gl;ctx.fillRect(0,0,W,H);
+  const gl2=ctx.createRadialGradient(W*.15,H*.85,0,W*.15,H*.85,440);gl2.addColorStop(0,'rgba(0,210,168,.09)');gl2.addColorStop(1,'rgba(0,210,168,0)');ctx.fillStyle=gl2;ctx.fillRect(0,0,W,H);
+  ctx.strokeStyle='rgba(120,160,220,.045)';ctx.lineWidth=1;const off=(time*14)%64;
+  for(let x=-64+off;x<W;x+=64){ctx.beginPath();ctx.moveTo(x,0);ctx.lineTo(x,H);ctx.stroke()}
+  for(let y=-64+off;y<H;y+=64){ctx.beginPath();ctx.moveTo(0,y);ctx.lineTo(W,y);ctx.stroke()}
+  for(const p of parts){const py=(p.y-time*p.sp*40%H+H)%H;ctx.fillStyle=`rgba(120,190,255,${p.a})`;ctx.beginPath();ctx.arc(p.x,py,p.r,0,Math.PI*2);ctx.fill()}
 }
+function center(t,x,y,f,c,w='400'){ctx.font=F(f,w);ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillStyle=c;ctx.fillText(t,x,y)}
+function left(t,x,y,f,c,w='400'){ctx.font=F(f,w);ctx.textAlign='left';ctx.textBaseline='middle';ctx.fillStyle=c;ctx.fillText(t,x,y)}
+function wa(a,fn){ctx.save();ctx.globalAlpha=clamp(a);fn();ctx.restore()}
+function rise(x,y,dy,a,fn){ctx.save();ctx.globalAlpha=clamp(a);ctx.translate(0,dy*(1-a));fn();ctx.restore()}
 
-// 通用：居中文字
-function center(text,x,y,font,color,weight='400'){
-  ctx.font=F(font,weight); ctx.textAlign='center'; ctx.textBaseline='middle';
-  ctx.fillStyle=color; ctx.fillText(text,x,y);
-}
-function left(text,x,y,font,color,weight='400'){
-  ctx.font=F(font,weight); ctx.textAlign='left'; ctx.textBaseline='middle';
-  ctx.fillStyle=color; ctx.fillText(text,x,y);
-}
-function withAlpha(a,fn){ ctx.save(); ctx.globalAlpha=clamp(a); fn(); ctx.restore(); }
-function rise(x,y,dy,a,fn){ ctx.save(); ctx.globalAlpha=clamp(a); ctx.translate(0,dy*(1-a)); fn(); ctx.restore(); }
-
-// 场景 1：开场（0-5s）
 function scene1(time){
-  const a = alpha(time,.2,.9,4.2,.7);
-  withAlpha(a,()=>{
-    // 光环
-    const p = seg(time,.3,1.6);
-    ctx.strokeStyle=`rgba(80,180,255,${.25*(1-p)})`;
-    ctx.lineWidth=2;
-    ctx.beginPath(); ctx.arc(W/2,390,90+p*260,0,Math.PI*2); ctx.stroke();
-    // 主标题
+  const a=alpha(time,.2,.9,4.2,.7);
+  wa(a,()=>{
+    const p=seg(time,.3,1.6);ctx.strokeStyle=`rgba(80,180,255,${.25*(1-p)})`;ctx.lineWidth=2;
+    ctx.beginPath();ctx.arc(W/2,390,90+p*260,0,Math.PI*2);ctx.stroke();
     rise(W/2,360,40,a,()=>center('KMCC杨林校园网无感连接',W/2,360,74,'#ffffff','700'));
-    // 副标题
     rise(W/2,465,26,seg(time,.9,1),()=>center('昆明城市学院 · 杨林校区',W/2,465,32,'#9fc4f5'));
-    // 分割线
-    const lw = ease.out(seg(time,1.3,.9))*360;
-    ctx.fillStyle='#2f9bff'; ctx.fillRect(W/2-lw/2,522,lw,3);
-    // slogan
+    const lw=ease.out(seg(time,1.3,.9))*360;ctx.fillStyle='#2f9bff';ctx.fillRect(W/2-lw/2,522,lw,3);
     rise(W/2,585,20,seg(time,1.6,1),()=>center('开机即联网 · 掉线 0.45 秒抢回 · 回家自动静默',W/2,585,28,'#c8d8ef'));
   });
 }
-
-// 场景 2：痛点（5-11s）
 function scene2(time){
-  const a = alpha(time,5.1,.6,10.3,.6);
-  withAlpha(a,()=>{
+  const a=alpha(time,5.1,.6,10.3,.6);
+  wa(a,()=>{
     rise(W/2,150,26,a,()=>center('校园网掉线，到底有多烦？',W/2,150,56,'#ffffff','700'));
-    const cards = [
-      {ic:'⚠', t:'游戏掉线', d:'团战打到一半\n被踢回登录页'},
-      {ic:'⌨', t:'手动登录', d:'每次开机都要\n输账号密码'},
-      {ic:'⏳', t:'等待重连', d:'断网后干等\n十几秒才恢复'},
-    ];
+    const cards=[{ic:'⚠',t:'游戏掉线',d:'团战打到一半\n被踢回登录页'},{ic:'⌨',t:'手动登录',d:'每次开机都要\n输账号密码'},{ic:'⏳',t:'等待重连',d:'断网后干等\n十几秒才恢复'}];
     cards.forEach((c,i)=>{
-      const ca = ease.out(seg(time,5.7+i*.55,.7));
-      const x = 250+i*360, y=250;
-      ctx.save(); ctx.globalAlpha=clamp(ca);
-      ctx.translate(0,(1-ca)*36);
-      rr(x,y,320,380,20);
-      ctx.fillStyle='rgba(20,32,54,.92)'; ctx.fill();
-      ctx.strokeStyle='rgba(90,130,190,.28)'; ctx.lineWidth=1.5; ctx.stroke();
-      center(c.ic,x+160,y+90,76,'#ff8a5c');
-      center(c.t,x+160,y+200,34,'#ffffff','600');
-      ctx.font=F(22); ctx.textAlign='center'; ctx.fillStyle='#9fb0c8';
-      c.d.split('\n').forEach((ln,k)=>ctx.fillText(ln,x+160,y+275+k*36));
-      ctx.restore();
+      const ca=ease.out(seg(time,5.7+i*.55,.7)),x=250+i*360,y=250;
+      ctx.save();ctx.globalAlpha=clamp(ca);ctx.translate(0,(1-ca)*36);
+      rr(x,y,320,380,20);ctx.fillStyle='rgba(20,32,54,.92)';ctx.fill();ctx.strokeStyle='rgba(90,130,190,.28)';ctx.lineWidth=1.5;ctx.stroke();
+      center(c.ic,x+160,y+90,76,'#ff8a5c');center(c.t,x+160,y+200,34,'#ffffff','600');
+      ctx.font=F(22);ctx.textAlign='center';ctx.fillStyle='#9fb0c8';
+      c.d.split('\n').forEach((ln,k)=>ctx.fillText(ln,x+160,y+275+k*36));ctx.restore();
     });
     rise(W/2,700,20,seg(time,7.8,.9),()=>center('这些痛点，一个工具全解决',W/2,700,30,'#5fd0b0','600'));
   });
 }
-
-// 场景 3：核心数据（11-18s）
 function scene3(time){
-  const a = alpha(time,11.1,.6,17.4,.6);
-  withAlpha(a,()=>{
+  const a=alpha(time,11.1,.6,17.4,.6);
+  wa(a,()=>{
     rise(W/2,140,26,a,()=>center('从掉线到重连，只要',W/2,140,44,'#c8d8ef'));
-    const p = ease.out(seg(time,11.5,1.8));
-    const val = (0.45*p).toFixed(2);
-    const scale = 1 + .12*(1-ease.back(seg(time,11.5,1.1)));
-    ctx.save(); ctx.translate(W/2,390); ctx.scale(scale,scale);
-    ctx.shadowColor='rgba(47,155,255,.6)'; ctx.shadowBlur=50;
-    center(val+'s',0,0,220,'#ffffff','700');
-    ctx.restore();
-    // 进度条动效
-    const bw=760, bx=W/2-bw/2;
-    ctx.fillStyle='rgba(90,130,190,.2)'; rr(bx,540,bw,10,5); ctx.fill();
-    const gg=ctx.createLinearGradient(bx,0,bx+bw,0);
-    gg.addColorStop(0,'#1e4e96'); gg.addColorStop(1,'#00d2a8');
-    ctx.fillStyle=gg; rr(bx,540,bw*ease.out(seg(time,12,2.4)),10,5); ctx.fill();
+    const p=ease.out(seg(time,11.5,1.8)),val=(0.45*p).toFixed(2),scale=1+.12*(1-ease.back(seg(time,11.5,1.1)));
+    ctx.save();ctx.translate(W/2,390);ctx.scale(scale,scale);ctx.shadowColor='rgba(47,155,255,.6)';ctx.shadowBlur=50;
+    center(val+'s',0,0,220,'#ffffff','700');ctx.restore();
+    const bw=760,bx=W/2-bw/2;ctx.fillStyle='rgba(90,130,190,.2)';rr(bx,540,bw,10,5);ctx.fill();
+    const gg=ctx.createLinearGradient(bx,0,bx+bw,0);gg.addColorStop(0,'#1e4e96');gg.addColorStop(1,'#00d2a8');
+    ctx.fillStyle=gg;rr(bx,540,bw*ease.out(seg(time,12,2.4)),10,5);ctx.fill();
     rise(W/2,625,22,seg(time,13.2,.9),()=>center('团战不掉线 · 直播不卡顿 · 会议不中断',W/2,625,32,'#5fd0b0','600'));
     rise(W/2,700,18,seg(time,14.2,.9),()=>center('0.1 秒巡检 + 双次确认 + 抢回登录，实测 0.45 秒',W/2,700,23,'#8fa6c4'));
   });
 }
-
-// 场景 4：三大功能（18-25s）
 function scene4(time){
-  const a = alpha(time,18.1,.6,24.4,.6);
-  withAlpha(a,()=>{
+  const a=alpha(time,18.1,.6,24.4,.6);
+  wa(a,()=>{
     rise(W/2,140,26,a,()=>center('一次配置，从此无感',W/2,140,54,'#ffffff','700'));
-    const items = [
-      {ic:'⚡', t:'开机自动联网', d:'SYSTEM 级开机任务\n登录界面出现前就认证完成'},
-      {ic:'⟳', t:'0.45 秒重连', d:'掉线秒级抢回\n游戏几乎无感'},
-      {ic:'⌂', t:'回家自动静默', d:'按 IP 识别在校/在家\n离校低频休眠不折腾'},
-    ];
+    const items=[{ic:'⚡',t:'开机自动联网',d:'SYSTEM 级开机任务\n登录界面出现前就认证完成'},{ic:'⟳',t:'0.45 秒重连',d:'掉线秒级抢回\n游戏几乎无感'},{ic:'⌂',t:'回家自动静默',d:'按 IP 识别在校/在家\n离校低频休眠不折腾'}];
     items.forEach((it,i)=>{
-      const ia = ease.out(seg(time,18.7+i*.7,.8));
-      const x=230+i*380, y=230;
-      ctx.save(); ctx.globalAlpha=clamp(ia); ctx.translate(0,(1-ia)*34);
-      rr(x,y,340,430,22); ctx.fillStyle='rgba(18,30,50,.95)'; ctx.fill();
-      ctx.strokeStyle='rgba(70,150,240,.35)'; ctx.lineWidth=1.5; ctx.stroke();
-      // 图标底
-      ctx.beginPath(); ctx.arc(x+170,y+110,58,0,Math.PI*2);
-      const ig=ctx.createLinearGradient(0,y+50,0,y+170);
-      ig.addColorStop(0,'rgba(47,155,255,.35)'); ig.addColorStop(1,'rgba(47,155,255,.05)');
-      ctx.fillStyle=ig; ctx.fill();
-      center(it.ic,x+170,y+110,62,'#7cc4ff');
-      center(it.t,x+170,y+235,30,'#ffffff','600');
-      ctx.font=F(21); ctx.textAlign='center'; ctx.fillStyle='#a3b5cf';
-      it.d.split('\n').forEach((ln,k)=>ctx.fillText(ln,x+170,y+305+k*34));
-      ctx.restore();
+      const ia=ease.out(seg(time,18.7+i*.7,.8)),x=230+i*380,y=230;
+      ctx.save();ctx.globalAlpha=clamp(ia);ctx.translate(0,(1-ia)*34);
+      rr(x,y,340,430,22);ctx.fillStyle='rgba(18,30,50,.95)';ctx.fill();ctx.strokeStyle='rgba(70,150,240,.35)';ctx.lineWidth=1.5;ctx.stroke();
+      ctx.beginPath();ctx.arc(x+170,y+110,58,0,Math.PI*2);
+      const ig=ctx.createLinearGradient(0,y+50,0,y+170);ig.addColorStop(0,'rgba(47,155,255,.35)');ig.addColorStop(1,'rgba(47,155,255,.05)');
+      ctx.fillStyle=ig;ctx.fill();center(it.ic,x+170,y+110,62,'#7cc4ff');center(it.t,x+170,y+235,30,'#ffffff','600');
+      ctx.font=F(21);ctx.textAlign='center';ctx.fillStyle='#a3b5cf';it.d.split('\n').forEach((ln,k)=>ctx.fillText(ln,x+170,y+305+k*34));ctx.restore();
     });
     rise(W/2,720,20,seg(time,21.6,.9),()=>center('只填账号密码，门户 / WiFi / 认证参数 全自动检测',W/2,720,26,'#8fa6c4'));
   });
 }
-
-// 场景 5：界面展示（25-32s）
 function scene5(time){
-  const a = alpha(time,25.1,.6,31.4,.6);
-  withAlpha(a,()=>{
+  const a=alpha(time,25.1,.6,31.4,.6);
+  wa(a,()=>{
     rise(W/2,110,26,a,()=>center('界面长这样，用起来很简单',W/2,110,48,'#ffffff','700'));
-    // 用代码画一个界面示意（与软件一致）
-    const x=W/2-330, y=170, w=660, h=530;
-    const s = ease.out(seg(time,25.5,.9));
-    ctx.save(); ctx.globalAlpha=clamp(s); ctx.translate(W/2,y+265); ctx.scale(s,s); ctx.translate(-W/2,-(y+265));
-    ctx.shadowColor='rgba(0,0,0,.6)'; ctx.shadowBlur=45;
-    rr(x,y,w,h,16); ctx.fillStyle='#f6f8fb'; ctx.fill();
-    ctx.shadowBlur=0; ctx.strokeStyle='#dce2eb'; ctx.stroke();
-    // 头部
-    ctx.save(); rr(x,y,w,h,16); ctx.clip();
-    const hg=ctx.createLinearGradient(x,y,x+w,y+100);
-    hg.addColorStop(0,'#1a4892'); hg.addColorStop(1,'#1076d4');
-    ctx.fillStyle=hg; ctx.fillRect(x,y,w,100);
-    left('KMCC杨林校园网无感连接',x+28,y+38,26,'#ffffff','700');
-    left('昆明城市学院 · 杨林校区 · 开机自动认证',x+30,y+72,16,'#d2e6fc');
-    // 关闭 X
-    ctx.strokeStyle='#eef6ff'; ctx.lineWidth=2.2;
-    ctx.beginPath(); ctx.moveTo(x+w-40,y+24); ctx.lineTo(x+w-20,y+44);
-    ctx.moveTo(x+w-20,y+24); ctx.lineTo(x+w-40,y+44); ctx.stroke();
-    ctx.restore();
-    // 字段
-    left('上网账号',x+30,y+140,17,'#6e7686');
-    rr(x+24,y+160,w-48,50,6); ctx.fillStyle='#fff'; ctx.fill(); ctx.strokeStyle='#dce2eb'; ctx.stroke();
-    left('20210001',x+42,y+186,20,'#282c34');
-    left('上网密码',x+30,y+238,17,'#6e7686');
-    rr(x+24,y+258,w-48,50,6); ctx.fillStyle='#fff'; ctx.fill(); ctx.stroke();
-    left('••••••••',x+42,y+284,20,'#282c34');
-    // 眼睛
-    ctx.strokeStyle='#767e8e'; ctx.lineWidth=1.6;
-    ctx.beginPath(); ctx.ellipse(x+w-62,y+283,11,6,0,0,Math.PI*2); ctx.stroke();
-    ctx.beginPath(); ctx.arc(x+w-62,y+283,2.6,0,Math.PI*2); ctx.fillStyle='#767e8e'; ctx.fill();
-    // 按钮
-    rr(x+24,y+336,w-48,54,10); ctx.fillStyle='#0076d6'; ctx.fill();
-    center('一 键 安 装',x+w/2,y+363,21,'#ffffff','700');
-    // 日志区
-    left('运行日志',x+30,y+416,17,'#6e7686');
-    rr(x+24,y+438,w-48,72,8); ctx.fillStyle='#16181d'; ctx.fill();
-    center('✓ 门户地址自动检测   ✓ 校园WiFi 已识别',x+w/2,y+462,15,'#56d08a');
-    center('✓ 安装完成，网络已连通',x+w/2,y+488,15,'#56d08a');
-    ctx.restore();
+    const x=W/2-330,y=170,w=660,h=530,s=ease.out(seg(time,25.5,.9));
+    ctx.save();ctx.globalAlpha=clamp(s);ctx.translate(W/2,y+265);ctx.scale(s,s);ctx.translate(-W/2,-(y+265));
+    ctx.shadowColor='rgba(0,0,0,.6)';ctx.shadowBlur=45;rr(x,y,w,h,16);ctx.fillStyle='#f6f8fb';ctx.fill();
+    ctx.shadowBlur=0;ctx.strokeStyle='#dce2eb';ctx.stroke();
+    ctx.save();rr(x,y,w,h,16);ctx.clip();
+    const hg=ctx.createLinearGradient(x,y,x+w,y+100);hg.addColorStop(0,'#1a4892');hg.addColorStop(1,'#1076d4');
+    ctx.fillStyle=hg;ctx.fillRect(x,y,w,100);
+    left('KMCC杨林校园网无感连接',x+28,y+38,26,'#ffffff','700');left('昆明城市学院 · 杨林校区 · 开机自动认证',x+30,y+72,16,'#d2e6fc');
+    ctx.strokeStyle='#eef6ff';ctx.lineWidth=2.2;ctx.beginPath();ctx.moveTo(x+w-40,y+24);ctx.lineTo(x+w-20,y+44);ctx.moveTo(x+w-20,y+24);ctx.lineTo(x+w-40,y+44);ctx.stroke();ctx.restore();
+    left('上网账号',x+30,y+140,17,'#6e7686');rr(x+24,y+160,w-48,50,6);ctx.fillStyle='#fff';ctx.fill();ctx.strokeStyle='#dce2eb';ctx.stroke();left('20210001',x+42,y+186,20,'#282c34');
+    left('上网密码',x+30,y+238,17,'#6e7686');rr(x+24,y+258,w-48,50,6);ctx.fillStyle='#fff';ctx.fill();ctx.stroke();left('••••••••',x+42,y+284,20,'#282c34');
+    ctx.strokeStyle='#767e8e';ctx.lineWidth=1.6;ctx.beginPath();ctx.ellipse(x+w-62,y+283,11,6,0,0,Math.PI*2);ctx.stroke();ctx.beginPath();ctx.arc(x+w-62,y+283,2.6,0,Math.PI*2);ctx.fillStyle='#767e8e';ctx.fill();
+    rr(x+24,y+336,w-48,54,10);ctx.fillStyle='#0076d6';ctx.fill();center('一 键 安 装',x+w/2,y+363,21,'#ffffff','700');
+    left('运行日志',x+30,y+416,17,'#6e7686');rr(x+24,y+438,w-48,72,8);ctx.fillStyle='#16181d';ctx.fill();
+    center('✓ 门户地址自动检测   ✓ 校园WiFi 已识别',x+w/2,y+462,15,'#56d08a');center('✓ 安装完成，网络已连通',x+w/2,y+488,15,'#56d08a');ctx.restore();
     rise(W/2,748,20,seg(time,26.4,.9),()=>center('极简界面 · 彩色日志 · 高级设置支持切换学校',W/2,748,25,'#8fa6c4'));
   });
 }
-
-// 场景 6：结尾（32-40s）
 function scene6(time){
-  const a = alpha(time,32.1,.7,39.4,.5);
-  withAlpha(a,()=>{
-    const p = ease.out(seg(time,32.4,1.2));
-    ctx.save(); ctx.globalAlpha=clamp(p); ctx.translate(0,(1-p)*30);
-    center('开源免费 · 本机存储',W/2,220,58,'#ffffff','700');
-    ctx.restore();
+  const a=alpha(time,32.1,.7,39.4,.5);
+  wa(a,()=>{
+    const p=ease.out(seg(time,32.4,1.2));ctx.save();ctx.globalAlpha=clamp(p);ctx.translate(0,(1-p)*30);
+    center('开源免费 · 本机存储',W/2,220,58,'#ffffff','700');ctx.restore();
     rise(W/2,320,24,seg(time,33.2,.9),()=>center('账号密码只存在你自己电脑上，不联网上传',W/2,320,28,'#9fc4f5'));
-    // GitHub 卡片
-    const ca = ease.out(seg(time,34,1));
-    ctx.save(); ctx.globalAlpha=clamp(ca);
-    rr(W/2-430,400,860,110,16);
-    ctx.fillStyle='rgba(18,30,50,.95)'; ctx.fill();
-    ctx.strokeStyle='rgba(47,155,255,.5)'; ctx.lineWidth=2; ctx.stroke();
-    center('github.com/Lokeily/kmcc-campus-autologin',W/2,455,32,'#7cc4ff','600');
-    ctx.restore();
+    const ca=ease.out(seg(time,34,1));ctx.save();ctx.globalAlpha=clamp(ca);rr(W/2-430,400,860,110,16);
+    ctx.fillStyle='rgba(18,30,50,.95)';ctx.fill();ctx.strokeStyle='rgba(47,155,255,.5)';ctx.lineWidth=2;ctx.stroke();
+    center('github.com/Lokeily/kmcc-campus-autologin',W/2,455,32,'#7cc4ff','600');ctx.restore();
     rise(W/2,600,22,seg(time,35,.9),()=>center('杨林校区的同学，用起来',W/2,600,40,'#5fd0b0','700'));
     rise(W/2,690,18,seg(time,36,.9),()=>center('欢迎 Star · Issue · PR',W/2,690,24,'#8fa6c4'));
   });
 }
-
-// 片头片尾黑场
-function fade(time){
-  let a=1;
-  if(time<.4) a=time/.4;
-  if(time>TOTAL-.6) a=(TOTAL-time)/.6;
-  if(a<1){ ctx.fillStyle=`rgba(5,10,18,${1-clamp(a)})`; ctx.fillRect(0,0,W,H); }
-}
-
 function render(time){
-  ctx.clearRect(0,0,W,H);
-  background(time);
-  if(time<5) scene1(time);
-  else if(time<11) scene2(time);
-  else if(time<18) scene3(time);
-  else if(time<25) scene4(time);
-  else if(time<32) scene5(time);
-  else scene6(time);
-  fade(time);
-  // 场景指示点
-  const dots=6;
-  for(let i=0;i<dots;i++){
-    const active = Math.floor(time/(TOTAL/dots))===i;
-    ctx.beginPath(); ctx.arc(W/2-(dots-1)*11+i*22,H-28,active?5:3,0,Math.PI*2);
-    ctx.fillStyle=active?'#2f9bff':'rgba(140,165,200,.35)'; ctx.fill();
-  }
+  ctx.clearRect(0,0,W,H);background(time);
+  if(time<5)scene1(time);else if(time<11)scene2(time);else if(time<18)scene3(time);
+  else if(time<25)scene4(time);else if(time<32)scene5(time);else scene6(time);
+  let a=1;if(time<.4)a=time/.4;if(time>TOTAL-.6)a=(TOTAL-time)/.6;
+  if(a<1){ctx.fillStyle=`rgba(5,10,18,${1-clamp(a)})`;ctx.fillRect(0,0,W,H)}
+  for(let i=0;i<6;i++){const act=Math.floor(time/(TOTAL/6))===i;ctx.beginPath();ctx.arc(W/2-5*11+i*22,H-28,act?5:3,0,Math.PI*2);ctx.fillStyle=act?'#2f9bff':'rgba(140,165,200,.35)';ctx.fill()}
 }
-
 function loop(now){
-  const dt=(now-last)/1000; last=now;
-  if(playing){ t+=dt; if(t>=TOTAL){ t=TOTAL; playing=false; playBtn.textContent='播放'; } }
-  render(t);
-  prog.style.width=(t/TOTAL*100)+'%';
-  const m=Math.floor(t/60), s=Math.floor(t%60);
-  timeEl.textContent=`${String(m).padStart(2,'0')}:${String(s).padStart(2,'0')} / 00:40`;
+  const dt=(now-last)/1000;last=now;
+  if(playing){t+=dt;if(t>=TOTAL){t=0}}
+  render(t);prog.style.width=(t/TOTAL*100)+'%';
+  vtime.textContent=`${String(Math.floor(t/60)).padStart(2,'0')}:${String(Math.floor(t%60)).padStart(2,'0')} / 00:40`;
   requestAnimationFrame(loop);
 }
-
-playBtn.onclick=()=>{
-  if(t>=TOTAL) t=0;
-  playing=!playing; playBtn.textContent=playing?'暂停':'播放'; last=performance.now();
-};
-replayBtn.onclick=()=>{ t=0; playing=true; playBtn.textContent='暂停'; last=performance.now(); };
-bar.onclick=e=>{ const r=bar.getBoundingClientRect(); t=clamp((e.clientX-r.left)/r.width)*TOTAL; };
-document.addEventListener('keydown',e=>{ if(e.code==='Space'){ e.preventDefault(); playBtn.click(); } });
-
+playBtn.onclick=()=>{playing=!playing;playBtn.textContent=playing?'暂停':'播放';last=performance.now()};
+replayBtn.onclick=()=>{t=0;playing=true;playBtn.textContent='暂停';last=performance.now()};
+bar.onclick=e=>{const r=bar.getBoundingClientRect();t=clamp((e.clientX-r.left)/r.width)*TOTAL};
+document.addEventListener('keydown',e=>{if(e.code==='Space'&&e.target.tagName!=='BUTTON'){e.preventDefault();playBtn.click()}});
 requestAnimationFrame(loop);
+
+/* 滚动显现 */
+const obs=new IntersectionObserver(es=>es.forEach(e=>{if(e.isIntersecting){e.target.classList.add('on');obs.unobserve(e.target)}}),{threshold:.12});
+document.querySelectorAll('.reveal').forEach(el=>obs.observe(el));
 </script>
 </body>
 </html>
