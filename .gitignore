@@ -22,3 +22,4 @@ tools/_build/
 
 # ===== WorkBuddy 项目内部数据（不提交）=====
 .workbuddy-ai/
+node_modules/
