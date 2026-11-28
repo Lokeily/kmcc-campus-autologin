@@ -204,12 +204,20 @@ function Test-OnCampusNow {
                 $script:fpMissStreak = 0
                 return $true
             }
+            # 指纹失败时用公网连通性区分两种场景:
+            #   公网不通 -> 在校且掉线(门户页失败只是抽风), 必须保持在校去登录
+            #   公网通   -> 同网段在家场景(家里路由器也给网), 才判离校
+            if (-not (Test-FastOnline)) {
+                $script:fpMissStreak = 0
+                Write-Log '门户指纹校验失败且公网不通, 判定在校掉线, 走登录流程'
+                return $true
+            }
             $script:fpMissStreak++
             if ($script:fpMissStreak -lt $Script:FPMissTolerance) {
                 Write-Log "门户指纹校验未通过($script:fpMissStreak/$($Script:FPMissTolerance)), 暂保持在校判定"
                 return $true
             }
-            Write-Log '门户指纹连续多次不匹配, 判定已离开校园网(同网段但无Dr.COM认证页)'
+            Write-Log '门户指纹连续多次不匹配且公网可达, 判定已离开校园网(同网段但无Dr.COM认证页)'
             return $false
         }
         return $true
