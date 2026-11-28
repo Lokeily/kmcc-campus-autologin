@@ -28,6 +28,7 @@ BLANK_CFG = {
     "PasswordMode": "md5", "AuthPid": "2", "Calg": "12345678",
     "AccountSuffix": "", "CampusWifiSsid": "", "CampusIpRegex": "",
     "ProbeHosts": ["223.5.5.5", "114.114.114.114", "119.29.29.29"],
+    "BootWifiAlwaysConnect": True,
     "ProbePort": 53, "ProbeTimeoutMs": 600,
     "OnlineCheckSec": 0.3, "FastRetryGap": 0.3,
 }
@@ -88,12 +89,12 @@ bat_text = (
     'exit /b\r\n'
     '::PAYDATA::\r\n' + b64zip + '\r\n::ENDPAYLOAD::\r\n'
 )
-bat_path = os.path.join(OUT, u'KMCC杨林校园网无感连接-一键安装.bat')
+bat_path = os.path.join(OUT, u'KMCC校园网无感连接-一键安装.bat')
 open(bat_path, 'wb').write(bat_text.encode('ascii'))
 
-zip_path = os.path.join(OUT, u'KMCC杨林校园网无感连接-一键安装.zip')
+zip_path = os.path.join(OUT, u'KMCC校园网无感连接-一键安装.zip')
 with zipfile.ZipFile(zip_path, 'w', zipfile.ZIP_DEFLATED) as z:
-    z.write(bat_path, u'KMCC杨林校园网无感连接-一键安装.bat')
+    z.write(bat_path, u'KMCC校园网无感连接-一键安装.bat')
 
 # ---------- 2) 图形版 .exe ----------
 d = {}
@@ -162,7 +163,7 @@ InstallPrompt=
 DisplayLicense=
 FinishMessage=
 TargetName=''' + os.path.join(TMP, 'campus_gui.exe') + '''
-FriendlyName=KMCC杨林校园网无感连接
+FriendlyName=KMCC校园网无感连接
 AppLaunched=powershell.exe -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File run.ps1
 PostInstallCmd=<None>
 AdminQuietInstCmd=
@@ -181,7 +182,7 @@ subprocess.run(['C:\\Windows\\System32\\iexpress.exe', '/N', '/Q', os.path.join(
 time.sleep(3)
 exe_tmp = os.path.join(TMP, 'campus_gui.exe')
 if os.path.exists(exe_tmp):
-    shutil.copy2(exe_tmp, os.path.join(OUT, u'KMCC杨林校园网无感连接-安装版.exe'))
+    shutil.copy2(exe_tmp, os.path.join(OUT, u'KMCC校园网无感连接-安装版.exe'))
     print('EXE OK:', os.path.getsize(exe_tmp))
 else:
     print('EXE FAILED (需要 Windows 自带的 iexpress.exe)')
