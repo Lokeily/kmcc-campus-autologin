@@ -1,12 +1,12 @@
 ﻿#Requires -Version 5.1
 <#
-  KMCC杨林校园网无感连接 - 极简配置向导 (命令行版)
+  KMCC校园网无感连接 - 极简配置向导 (命令行版)
   针对昆明城市学院杨林校区 (Dr.COM) 优化, 同服务商的其他校区亦可使用。
   只需输入账号和密码; 门户/WiFi/认证参数/网段 全部自动检测。
 #>
 $ErrorActionPreference = 'Continue'
 $ProgressPreference    = 'SilentlyContinue'
-try { $host.UI.RawUI.WindowTitle = 'KMCC杨林校园网无感连接' } catch { }
+try { $host.UI.RawUI.WindowTitle = 'KMCC校园网无感连接' } catch { }
 
 $dir         = $PSScriptRoot
 $mainScript  = Join-Path $dir 'campus-autologin.ps1'
@@ -140,7 +140,7 @@ if (Test-Path $cfgPath) {
 
 Show ''
 Show '============================================'
-Show '   KMCC杨林校园网无感连接 - 一键配置'
+Show '   KMCC校园网无感连接 - 一键配置'
 Show '============================================'
 Show '只需输入账号和密码，其余全部自动检测。'
 Show ''
@@ -247,5 +247,5 @@ if ($choice -eq '2') {
 Hr
 Show '完成! 以后开机/掉线都会自动联网, 无需任何操作。'
 Show ''
-Show '                    —— KMCC杨林校园网无感连接  by @Lokeily'
+Show '                    —— KMCC校园网无感连接  by @Lokeily'
 Read-Host '按回车退出' | Out-Null
