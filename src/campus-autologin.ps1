@@ -14,6 +14,7 @@ $ErrorActionPreference = 'SilentlyContinue'
 $ProgressPreference    = 'SilentlyContinue'
 
 $Script:LogPath       = Join-Path $PSScriptRoot 'campus-autologin.log'
+$Script:StatePath     = Join-Path $PSScriptRoot 'runtime-state.json'
 $Script:LogMaxBytes   = 1048576
 $cfgPath = Join-Path $PSScriptRoot 'config.json'
 $script:cfg = $null
@@ -296,6 +297,33 @@ function Test-RealOnline {
 }
 
 # 开机宽限期内: WiFi没自动连上时兜底重连校园WiFi
+# 读取当前连接的 WiFi SSID(netsh 解析; 有线/无WiFi 返回空)
+function Get-CurrentWifiSsid {
+    try {
+        $out = & netsh wlan show interfaces 2>$null
+        if ($out) {
+            $hit = $out | Select-String '^\s*SSID\s*:\s*(.+)$' | Select-Object -First 1
+            if ($hit) { return $hit.Matches[0].Groups[1].Value.Trim() }
+        }
+    } catch { }
+    return ''
+}
+# 运行状态持久化: 供下次开机做网络决策(关机前连的什么, 开机就尊重什么)
+function Save-RuntimeState([string]$ssid) {
+    try {
+        @{ LastWifiSsid = $ssid; UpdatedAt = (Get-Date -Format 'yyyy-MM-dd HH:mm:ss') } |
+            ConvertTo-Json -Compress | Set-Content -Path $Script:StatePath -Encoding UTF8
+    } catch { }
+}
+function Get-LastWifiSsid {
+    try {
+        if (Test-Path $Script:StatePath) {
+            return [string]((Get-Content $Script:StatePath -Raw -Encoding UTF8 | ConvertFrom-Json).LastWifiSsid)
+        }
+    } catch { }
+    return ''
+}
+
 function Try-ConnectCampusWifi {
     if (-not $Script:CampusWifiSsid) { return }
     try {
@@ -428,6 +456,8 @@ $lastAway = $null
 $gwMissStreak = 0
 $nextWifiTry = [datetime]::MinValue
 $bootGraceUntil = (Get-Date).AddSeconds($Script:BootWaitSec)
+$nextWifiLog = [datetime]::MinValue
+$script:lastLoggedSsid = '__init__'
 
 while ($true) {
     try {
@@ -446,6 +476,16 @@ while ($true) {
         # 位置刷新：开机宽限期内每轮都刷新(网卡可能正在连)；平时按缓存间隔或网关连续不通时刷新
         $needRefresh = $inBootGrace -or ((Get-Date) - $posCheckedAt).TotalSeconds -ge $Script:PosRefreshSec -or $gwMissStreak -ge 3
         if ($needRefresh) { Refresh-Position; $gwMissStreak = 0 }
+
+        # WiFi 状态持久化: 每 60s 检查当前 SSID, 变化才写盘(供下次开机决策)
+        if ((Get-Date) -ge $nextWifiLog) {
+            $cur = Get-CurrentWifiSsid
+            if ($cur -ne $script:lastLoggedSsid) {
+                $script:lastLoggedSsid = $cur
+                Save-RuntimeState $cur
+            }
+            $nextWifiLog = (Get-Date).AddSeconds(60)
+        }
 
         if ($lastAway -ne (-not $onCampus)) {
             if ($onCampus) { Write-Log '>> 检测到校园网: 秒级抢占模式' }
@@ -466,7 +506,16 @@ while ($true) {
             if ($inBootGrace) {
                 # 开机宽限期: 若校园WiFi没自动连上, 兜底主动连一次(每30秒最多一次)
                 if ($Script:CampusWifiSsid -and (Get-Date) -ge $nextWifiTry) {
-                    Try-ConnectCampusWifi
+                    # 尊重上次使用的网络, 避免与 Windows 自动重连拉锯横跳:
+                    #   关机前连的是校园WiFi -> 兜底重连校园WiFi
+                    #   关机前连的是其他网络 -> 保留 Windows 正常决策
+                    #   状态文件缺失(首次安装) -> 保守兜底
+                    $last = Get-LastWifiSsid
+                    if (-not (Test-Path $Script:StatePath) -or $last -eq $Script:CampusWifiSsid) {
+                        Try-ConnectCampusWifi
+                    } else {
+                        Write-Log "开机: 上次连接为 '$last'(非校园WiFi), 保留系统网络决策"
+                    }
                     $nextWifiTry = (Get-Date).AddSeconds(30)
                 }
                 Start-Sleep -Milliseconds 200
