@@ -370,7 +370,6 @@ $lblCampus.Left = (S 30); $lblCampus.Top = (S 236); $lblCampus.Width = (S 280); 
 $lblCampus.TextAlign = 'MiddleLeft'
 $lblCampus.Font = [System.Drawing.Font]::new($FF_UI, (FS 11), [System.Drawing.FontStyle]::Regular, [System.Drawing.GraphicsUnit]::Pixel)
 $lblCampus.UseCompatibleTextRendering = $true
-$lblCampus.ForeColor = $C_TXT
 $form.Controls.Add($lblCampus)
 
 $cbCampus = New-Object System.Windows.Forms.ComboBox
