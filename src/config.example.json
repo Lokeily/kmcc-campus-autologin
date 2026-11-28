@@ -8,9 +8,16 @@
   "AccountSuffix": "",
   "CampusWifiSsid": "YOUR-CAMPUS-WIFI",
   "CampusIpRegex": "^172\\.(1[6-9]|2[0-9]|3[01])\\.",
-  "ProbeHosts": ["223.5.5.5", "114.114.114.114", "119.29.29.29"],
+  "ProbeHosts": [
+    "223.5.5.5",
+    "114.114.114.114",
+    "119.29.29.29"
+  ],
   "ProbePort": 53,
   "ProbeTimeoutMs": 500,
   "OnlineCheckSec": 0.2,
-  "FastRetryGap": 0.3
+  "FastRetryGap": 0.3,
+  "CredBackoffSec": 300,
+  "PortalFingerprint": "DDDDD|0MKKey|drcom|Drcom|Dr\\.COM",
+  "FPMissTolerance": 2
 }
