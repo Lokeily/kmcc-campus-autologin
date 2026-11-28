@@ -1,7 +1,7 @@
 ﻿#Requires -Version 5.1
 <#
   KMCC校园网无感连接 - 图形配置向导
-  针对昆明城市学院杨林校区优化; 同 Dr.COM 服务商其他校区可切换预设或自动探测。
+  支持昆明城市学院多校区; 同 Dr.COM 服务商其他学校可切换校区或自动探测。
   支持高 DPI 清晰显示; 只需填账号密码, 其余自动检测。
 #>
 param([string]$InstallDir = (Join-Path $env:LOCALAPPDATA 'CampusAutoLogin'))
@@ -379,7 +379,7 @@ $cbCampus.FlatStyle = 'Flat'
 $cbCampus.Font = [System.Drawing.Font]::new($FF_UI, (FS 13), [System.Drawing.FontStyle]::Regular, [System.Drawing.GraphicsUnit]::Pixel)
 foreach ($p in $presets) { [void]$cbCampus.Items.Add($p.Name) }
 [void]$cbCampus.Items.Add('其他学校（手动填门户地址）')
-# 按已有配置回显校区: 防止重装时默认杨林覆盖海源等其他校区配置
+# 按已有配置回显校区: 防止重装时默认预设覆盖其他校区配置
 $cbCampus.SelectedIndex = 0
 if ($existing['PortalUrl']) {
     $matchIdx = -1
