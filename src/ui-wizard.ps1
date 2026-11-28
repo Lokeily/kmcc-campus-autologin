@@ -25,7 +25,7 @@ public static class DpiAwareHelper {
 [void][System.Reflection.Assembly]::LoadWithPartialName('System.Drawing')
 
 $cfgPath = Join-Path $InstallDir 'config.json'
-$AppVersion = 'v1.1.0'
+$AppVersion = 'v1.1.1'
 
 # ===== 缩放: 按屏幕可用空间自适应(目标占 82% 高), 限制在 0.85~1.25 之间 =====
 $script:DesignW = 520
@@ -349,7 +349,7 @@ function New-Field([string]$caption, [int]$y, [string]$value, [bool]$isPwd, [boo
             $script:pwdVisible = -not $script:pwdVisible
             $tb.UseSystemPasswordChar = -not $script:pwdVisible
             $eye.Invalidate()
-        })
+        }.GetNewClosure())
         $wrap.Controls.Add($eye)
         $eye.BringToFront()
     }
