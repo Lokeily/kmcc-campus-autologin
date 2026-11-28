@@ -117,6 +117,12 @@ foreach ($p in $obj.PSObject.Properties) {
 }
 $inst = Join-Path $env:LOCALAPPDATA 'CampusAutoLogin'
 New-Item $inst -ItemType Directory -Force | Out-Null
+# 尽力停止旧任务与旧守护进程, 避免覆盖文件时被占用/新旧版本混杂
+# (普通权限杀 SYSTEM 进程会静默失败, 由后续提权安装流程兜底清理)
+schtasks.exe /End /TN CampusAutoLogin | Out-Null
+Get-CimInstance Win32_Process -Filter "Name='powershell.exe'" -ErrorAction SilentlyContinue |
+    Where-Object { $_.CommandLine -like '*campus-autologin.ps1*' } |
+    ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
 Get-ChildItem $unpack -File | Where-Object { $_.Name -ne 'config.json' } | Copy-Item -Destination $inst -Force
 if (-not (Test-Path (Join-Path $inst 'config.json'))) {
     Copy-Item (Join-Path $unpack 'config.json') $inst -Force

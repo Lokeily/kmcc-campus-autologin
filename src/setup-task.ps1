@@ -2,7 +2,10 @@
 <#
   系统级自启安装脚本 - 由 install-admin.bat / elevate.ps1 以管理员身份调用
   全程写 install-log.txt，任何一步失败都留痕，窗口结束前暂停。
+  -Quiet: 由图形向导调用时使用, 不弹控制台输出、结尾不停留, 并以退出码报告成败(0=成功 1=失败)
 #>
+param([switch]$Quiet)
+
 $ErrorActionPreference = 'Continue'
 $ProgressPreference    = 'SilentlyContinue'
 
@@ -12,7 +15,7 @@ $log    = Join-Path $dir 'install-log.txt'
 
 function Log([string]$m) {
     $line = "[$(Get-Date -Format 'yyyy-MM-dd HH:mm:ss')] $m"
-    Write-Host $m
+    if (-not $Quiet) { Write-Host $m }
     try { Add-Content -Path $log -Value $line -Encoding UTF8 } catch {}
 }
 
@@ -24,9 +27,9 @@ $id = [Security.Principal.WindowsIdentity]::GetCurrent()
 $pr = New-Object Security.Principal.WindowsPrincipal($id)
 $isAdmin = $pr.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
 Log "管理员权限 = $isAdmin"
-if (-not $isAdmin) { Log '[X] 非管理员，终止'; return }
+if (-not $isAdmin) { Log '[X] 非管理员，终止'; exit 1 }
 
-if (-not (Test-Path $script)) { Log "[X] 找不到主程序 $script"; return }
+if (-not (Test-Path $script)) { Log "[X] 找不到主程序 $script"; exit 1 }
 Log "主程序存在: $script"
 
 # 先清理可能存在的旧任务
@@ -128,13 +131,21 @@ if ($check) {
             })
             if ($now.Count -gt 0) { $newPid = $now[0].ProcessId; break }
         }
-        if ($newPid) { Log "[OK] 重试后新进程已启动 PID=$newPid" } else { Log '[X] 新进程仍未启动, 请把本日志发给助手' }
+        if ($newPid) {
+            Log "[OK] 重试后新进程已启动 PID=$newPid"
+        } else {
+            Log '[X] 新进程仍未启动, 请把本日志发给助手'
+            if ($Quiet) { exit 1 }
+        }
     }
 } else {
     Log '[X] 任务创建失败（不存在）。请把本日志内容发给助手。'
+    exit 1
 }
 
 Log '=== 安装脚本结束 ==='
+if ($Quiet) { exit 0 }
 Write-Host ''
 Write-Host '（窗口将在 20 秒后关闭，请查看上面的结果 / install-log.txt）'
 Start-Sleep -Seconds 20
+exit 0

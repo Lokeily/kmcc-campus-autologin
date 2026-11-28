@@ -65,54 +65,99 @@ function Import-Config {
         $script:cfgStamp = $stamp    # 避免每轮重复告警
         return $false
     }
-    $script:cfg = $parsed
-    $script:cfgStamp = $stamp
-
-    $Script:PortalUrl     = [string](Get-Cfg 'PortalUrl' 'http://172.26.3.3/0.htm')
-    $Script:Username      = [string](Get-Cfg 'Account' '')
-    $Script:AccountSuffix = [string](Get-Cfg 'AccountSuffix' '')   # 个别学校账号需后缀(如 ,0)
-    $Script:Password      = [string](Get-Cfg 'Password' '')
-    $Script:PasswordMode  = ([string](Get-Cfg 'PasswordMode' 'md5')).ToLowerInvariant()
-    $Script:AuthPid       = [string](Get-Cfg 'AuthPid' '2')
-    $Script:Calg          = [string](Get-Cfg 'Calg' '12345678')
-
-    $Script:CampusIpRegex = [string](Get-Cfg 'CampusIpRegex' '')
-    $Script:CampusWifiSsid = [string](Get-Cfg 'CampusWifiSsid' '')  # 开机WiFi兜底重连用
-    $hostsCfg = Get-Cfg 'ProbeHosts' $null
-    if ($hostsCfg -is [array] -and $hostsCfg.Count -gt 0) {
-        $Script:ProbeHosts = @($hostsCfg | ForEach-Object { [string]$_ } | Where-Object { $_ })
-    } else {
-        $legacy = [string](Get-Cfg 'ProbeHost' '223.5.5.5')
-        $Script:ProbeHosts = @($legacy, '119.29.29.29', '114.114.114.114') | Select-Object -Unique
-    }
-    $Script:ProbePort     = [int](Get-Cfg 'ProbePort' 53)
-    $Script:ProbeTimeoutMs= [int](Get-Cfg 'ProbeTimeoutMs' 500)
-
-    $Script:LoginR1   = [string](Get-Cfg 'R1' '0')
-    $Script:LoginR2   = [string](Get-Cfg 'R2' '1')
-    $Script:LoginPara = [string](Get-Cfg 'Para' '00')
-    $Script:LoginMK   = [string](Get-Cfg 'MKKey' '123456')
-
-    $Script:OnlineCheckSec= [double](Get-Cfg 'OnlineCheckSec' 0.2)
-    $Script:PosRefreshSec = [int](Get-Cfg 'PosRefreshSec' 60)
-    $Script:AwaySleepSec  = [int](Get-Cfg 'AwaySleepSec' 300)
-    $Script:BootWaitSec   = [int](Get-Cfg 'BootWaitSec' 120)
-    $Script:MaxFastRetry  = [int](Get-Cfg 'MaxFastRetry' 8)
-    $Script:FastRetryGap  = [double](Get-Cfg 'FastRetryGap' 0.5)
-    $Script:BackoffBase   = [int](Get-Cfg 'BackoffBase' 10)
-    $Script:CredBackoffSec = [int](Get-Cfg 'CredBackoffSec' 300)  # 账号/密码错误时暂停秒数(防连续失败触发网关锁号)
-    $Script:BootWifiAlways = ((Get-Cfg 'BootWifiAlwaysConnect' $true) -in @($true, 'True', 'true', '1'))  # 开机是否总是重连校园WiFi(true=焊死, false=智能决策)
-    $Script:BackoffMax    = [int](Get-Cfg 'BackoffMax' 60)
-
-    $Script:PortalHost = '172.26.3.3'
-    $Script:PortalPort = 80
+    # 字段解析整体包裹: 任何字段类型转换失败(如手改配置)都回退到原配置, 避免半套新半套旧
+    $prevCfg = $script:cfg; $prevStamp = $script:cfgStamp
     try {
-        $u = [Uri]$Script:PortalUrl
-        if ($u.Host) { $Script:PortalHost = $u.Host }
-        if (-not $u.IsDefaultPort -and $u.Port -gt 0) { $Script:PortalPort = $u.Port }
-    } catch { }
+        $script:cfg = $parsed
+        $script:cfgStamp = $stamp
+
+        $Script:PortalUrl     = [string](Get-Cfg 'PortalUrl' 'http://172.26.3.3/0.htm')
+        $Script:Username      = [string](Get-Cfg 'Account' '')
+        $Script:AccountSuffix = [string](Get-Cfg 'AccountSuffix' '')   # 个别学校账号需后缀(如 ,0)
+        $Script:Password      = [string](Get-Cfg 'Password' '')
+        $Script:PasswordMode  = ([string](Get-Cfg 'PasswordMode' 'md5')).ToLowerInvariant()
+        $Script:AuthPid       = [string](Get-Cfg 'AuthPid' '2')
+        $Script:Calg          = [string](Get-Cfg 'Calg' '12345678')
+
+        $Script:CampusIpRegex = [string](Get-Cfg 'CampusIpRegex' '')
+        $Script:CampusWifiSsid = [string](Get-Cfg 'CampusWifiSsid' '')  # 开机WiFi兜底重连用
+        $hostsCfg = Get-Cfg 'ProbeHosts' $null
+        if ($hostsCfg -is [array] -and $hostsCfg.Count -gt 0) {
+            $Script:ProbeHosts = @($hostsCfg | ForEach-Object { [string]$_ } | Where-Object { $_ })
+        } else {
+            $legacy = [string](Get-Cfg 'ProbeHost' '223.5.5.5')
+            $Script:ProbeHosts = @($legacy, '119.29.29.29', '114.114.114.114') | Select-Object -Unique
+        }
+        $Script:ProbePort     = [int](Get-Cfg 'ProbePort' 53)
+        $Script:ProbeTimeoutMs= [int](Get-Cfg 'ProbeTimeoutMs' 500)
+
+        $Script:LoginR1   = [string](Get-Cfg 'R1' '0')
+        $Script:LoginR2   = [string](Get-Cfg 'R2' '1')
+        $Script:LoginPara = [string](Get-Cfg 'Para' '00')
+        $Script:LoginMK   = [string](Get-Cfg 'MKKey' '123456')
+
+        $Script:OnlineCheckSec= [double](Get-Cfg 'OnlineCheckSec' 0.2)
+        $Script:PosRefreshSec = [int](Get-Cfg 'PosRefreshSec' 60)
+        $Script:AwaySleepSec  = [int](Get-Cfg 'AwaySleepSec' 300)
+        $Script:BootWaitSec   = [int](Get-Cfg 'BootWaitSec' 120)
+        $Script:MaxFastRetry  = [int](Get-Cfg 'MaxFastRetry' 8)
+        $Script:FastRetryGap  = [double](Get-Cfg 'FastRetryGap' 0.5)
+        $Script:BackoffBase   = [int](Get-Cfg 'BackoffBase' 10)
+        $Script:CredBackoffSec = [int](Get-Cfg 'CredBackoffSec' 300)  # 账号/密码错误时暂停秒数(防连续失败触发网关锁号)
+        $Script:BootWifiAlways = ((Get-Cfg 'BootWifiAlwaysConnect' $true) -in @($true, 'True', 'true', '1'))  # 开机是否总是重连校园WiFi(true=焊死, false=智能决策)
+        $Script:BackoffMax    = [int](Get-Cfg 'BackoffMax' 60)
+
+        # 门户内容指纹与离校容忍度(修复: 此前未从配置加载, 指纹校验实际未生效)
+        $Script:PortalFingerprint = [string](Get-Cfg 'PortalFingerprint' 'DDDDD|0MKKey|drcom|Drcom|Dr\.COM')
+        $Script:FPMissTolerance   = [int](Get-Cfg 'FPMissTolerance' 2)
+        if ($Script:FPMissTolerance -lt 1) { $Script:FPMissTolerance = 1 }
+
+        $Script:PortalHost = '172.26.3.3'
+        $Script:PortalPort = 80
+        try {
+            $u = [Uri]$Script:PortalUrl
+            if ($u.Host) { $Script:PortalHost = $u.Host }
+            if (-not $u.IsDefaultPort -and $u.Port -gt 0) { $Script:PortalPort = $u.Port }
+        } catch { }
+    } catch {
+        $script:cfg = $prevCfg; $script:cfgStamp = $prevStamp
+        Write-Log "[X] 配置字段类型异常($($_.Exception.Message)), 继续使用原配置"
+        return $false
+    }
     return $true
 }
+# 首次加载前的兜底默认值: config.json 缺失或解析失败时保证所有变量有合法值
+# (否则 $null 变量会绕过 "-ne ''" 判断闯进指纹分支, 误判在校并反复发送登录请求)
+$Script:PortalUrl      = 'http://172.26.3.3/0.htm'
+$Script:Username       = ''
+$Script:AccountSuffix  = ''
+$Script:Password       = ''
+$Script:PasswordMode   = 'md5'
+$Script:AuthPid        = '2'
+$Script:Calg           = '12345678'
+$Script:CampusIpRegex  = ''
+$Script:CampusWifiSsid = ''
+$Script:ProbeHosts     = @('223.5.5.5','119.29.29.29','114.114.114.114')
+$Script:ProbePort      = 53
+$Script:ProbeTimeoutMs = 500
+$Script:LoginR1        = '0'
+$Script:LoginR2        = '1'
+$Script:LoginPara      = '00'
+$Script:LoginMK        = '123456'
+$Script:OnlineCheckSec = 0.2
+$Script:PosRefreshSec  = 60
+$Script:AwaySleepSec   = 300
+$Script:BootWaitSec    = 120
+$Script:MaxFastRetry   = 8
+$Script:FastRetryGap   = 0.5
+$Script:BackoffBase    = 10
+$Script:CredBackoffSec = 300
+$Script:BootWifiAlways = $true
+$Script:BackoffMax     = 60
+$Script:PortalFingerprint = 'DDDDD|0MKKey|drcom|Drcom|Dr\.COM'
+$Script:FPMissTolerance   = 2
+$Script:PortalHost = '172.26.3.3'
+$Script:PortalPort = 80
 Import-Config -Initial | Out-Null
 
 # 配置是否变更(节流: 最多每秒检查一次, 高频巡检时不反复访问文件)
@@ -154,21 +199,42 @@ function Get-LocalIPv4 {
     return $out
 }
 
-# 账号/密码错误弹窗(独立 powershell 进程, 不阻塞主循环; 用户会话下可见)
+# 账号/密码错误弹窗。返回 $true=提示已成功展示, $false=未能展示(调用方稍后重试)
+# 关键: 计划任务以 SYSTEM 运行在 session 0, 直接 MessageBox 用户根本看不到。
+#       若当前有交互登录用户, 用一次性交互计划任务(/IT)把弹窗投递到用户桌面(SYSTEM 创建任务无需密码);
+#       投递失败或无人登录则退回直接 MessageBox(主程序被手动交互运行时可见), 再失败返回 $false。
 function Show-CredentialAlert([string]$msga) {
     # msga 经 base64 传递给弹窗进程, 避免任何引号转义问题
+    $b64msg = [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes([string]$msga))
+    $b64txt = [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes("账号或密码错误，网关已拒绝认证。`n`n自动登录已暂停，避免账号被网关锁定。`n请打开设置界面核对账号密码并保存，保存后程序会自动用新配置重试。"))
+    $b64ttl = [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes('KMCC 登录失败'))
+    $inner  = 'Add-Type -AssemblyName System.Windows.Forms; $m=[Text.Encoding]::UTF8.GetString([Convert]::FromBase64String(@B64@)); $t=[Text.Encoding]::UTF8.GetString([Convert]::FromBase64String(@TXT@)); [void][System.Windows.Forms.MessageBox]::Show($t+"`n`n网关提示: "+$m, [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String(@TTL@)),0,48)'
+    $cmd    = $inner.Replace('@B64@', "'$b64msg'").Replace('@TXT@', "'$b64txt'").Replace('@TTL@', "'$b64ttl'")
+    $enc    = [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($cmd))
+
+    $user = $null
+    try { $user = [string](Get-CimInstance Win32_ComputerSystem -ErrorAction Stop | Select-Object -ExpandProperty UserName) } catch { }
+    if ($user) {
+        try {
+            $runAt = (Get-Date).AddMinutes(1).ToString('HH:mm')
+            $popup = 'powershell.exe -NoProfile -WindowStyle Hidden -EncodedCommand ' + $enc
+            $null = & schtasks.exe /Create /F /TN 'CampusAutoLogin_CredAlert' /SC ONCE /ST $runAt /RU $user /IT /TR "$popup" 2>&1
+            if ($LASTEXITCODE -eq 0) {
+                $null = & schtasks.exe /Run /TN 'CampusAutoLogin_CredAlert' 2>&1
+                Start-Sleep -Seconds 2
+                $null = & schtasks.exe /Delete /F /TN 'CampusAutoLogin_CredAlert' 2>&1
+                Write-Log '[*] 已向交互会话投递账号/密码错误提示'
+                return $true
+            }
+        } catch { }
+    }
     try {
-        $payload = [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($msga))
-        $inner   = 'Add-Type -AssemblyName System.Windows.Forms; $m=[Text.Encoding]::UTF8.GetString([Convert]::FromBase64String(@B64@)); $t=[Text.Encoding]::UTF8.GetString([Convert]::FromBase64String(@TXT@)); [void][System.Windows.Forms.MessageBox]::Show($t+"`n`n网关提示: "+$m, [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String(@TTL@)),0,48)'
-        $b64msg = [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($msga))
-        $b64txt = [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes("账号或密码错误，网关已拒绝认证。`n`n自动登录已暂停，避免账号被网关锁定。`n请打开设置界面核对账号密码并保存，保存后程序会自动用新配置重试。"))
-        $b64ttl = [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes('KMCC 登录失败'))
-        $cmd    = $inner.Replace('@B64@', "'$b64msg'").Replace('@TXT@', "'$b64txt'").Replace('@TTL@', "'$b64ttl'")
-        $enc    = [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($cmd))
         Start-Process powershell -ArgumentList "-NoProfile -WindowStyle Hidden -EncodedCommand $enc" -WindowStyle Hidden
-        Write-Log '[*] 已弹出账号/密码错误提示窗口'
+        Write-Log '[*] 已弹出账号/密码错误提示窗口(本会话)'
+        return $true
     } catch {
         Write-Log "[!] 弹窗失败(后台任务无交互桌面?): $($_.Exception.Message)"
+        return $false
     }
 }
 
@@ -563,6 +629,8 @@ while ($true) {
         for ($attempt = 1; $attempt -le $Script:MaxFastRetry -and -not $success; $attempt++) {
             Write-Log "抢回 $attempt/$($Script:MaxFastRetry)"
             $success = Invoke-CampusLogin -Quick
+            # 账号/密码被网关明确拒绝时立即停止抢回: 重试无用且连发请求会触发网关锁号
+            if (-not $success -and $Script:LastDenyKind -eq 'credential') { break }
             if (-not $success -and $attempt -lt $Script:MaxFastRetry) {
                 Start-Sleep -Milliseconds ([int]($Script:FastRetryGap * 1000))
             }
@@ -574,11 +642,10 @@ while ($true) {
         } else {
             $consecutiveFails++
             if ($Script:LastDenyKind -eq 'credential') {
-                # 账号/密码错误: 弹窗告知用户一次, 之后长退避等待修正(防撞锁号)
+                # 账号/密码错误: 弹窗告知用户(弹不出则稍后重试), 之后长退避等待修正(防撞锁号)
                 if (-not $script:credAlerted) {
                     Write-Log "[!] 账号或密码错误(msga=$($Script:LastMsga)), 自动登录暂停 ${Script:CredBackoffSec}s, 请在设置界面修正后保存"
-                    Show-CredentialAlert $Script:LastMsga
-                    $script:credAlerted = $true
+                    if (Show-CredentialAlert $Script:LastMsga) { $script:credAlerted = $true }
                 } else {
                     Write-Log "账号或密码错误未修正, 继续等待 (第 $consecutiveFails 次)"
                 }

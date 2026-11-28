@@ -25,7 +25,7 @@ public static class DpiAwareHelper {
 [void][System.Reflection.Assembly]::LoadWithPartialName('System.Drawing')
 
 $cfgPath = Join-Path $InstallDir 'config.json'
-$AppVersion = 'v1.1.1'
+$AppVersion = 'v1.1.2'
 
 # ===== 缩放: 按屏幕可用空间自适应(目标占 82% 高), 限制在 0.85~1.25 之间 =====
 $script:DesignW = 520
@@ -442,6 +442,7 @@ if ($cbCampus.SelectedIndex -eq 2) {
 }
 
 $cbCampus.Add_SelectedIndexChanged({
+    if ($form.IsDisposed) { return }
     $isOther = ($cbCampus.SelectedIndex -eq 2)
     $tbOther.Visible = $isOther
     $lblOtherTip.Visible = $isOther
@@ -469,8 +470,8 @@ $progress.Left = (S 26); $progress.Top = (S 512); $progress.Width = ($W - (S 52)
 $progress.Visible = $false
 $form.Controls.Add($progress)
 
-function Start-Progress { $script:progress.Visible = $true; $script:btnInstall.Enabled = $false }
-function Stop-Progress  { $script:progress.Visible = $false; $script:btnInstall.Enabled = $true }
+function Start-Progress { if ($form.IsDisposed) { return }; $script:progress.Visible = $true; $script:btnInstall.Enabled = $false }
+function Stop-Progress  { if ($form.IsDisposed) { return }; $script:progress.Visible = $false; $script:btnInstall.Enabled = $true }
 $btnInstall.FlatStyle = 'Flat'
 $btnInstall.FlatAppearance.BorderSize = 0
 $btnInstall.FlatAppearance.MouseOverBackColor = $C_PRIM_HO
@@ -514,23 +515,27 @@ $lblVer.TextAlign = 'MiddleCenter'
 $form.Controls.Add($lblVer)
 
 # ---- 日志函数 ----
+# 安全写入: 窗口/日志框已被关闭释放时直接跳过, 否则后台流程在 DoEvents 泵到关闭消息后
+# 继续对已 Dispose 的 RichTextBox 设置 SelectionStart 会触发 "无法访问已释放的对象" 崩溃
 function Log([string]$msg, [string]$level) {
-    $color = switch ($level) {
-        'ok'   { $C_OK }
-        'warn' { $C_WARN }
-        'err'  { $C_ERR }
-        'info' { $C_INFO }
-        default { [System.Drawing.Color]::FromArgb(196, 202, 214) }
-    }
-    $rtb.SelectionStart = $rtb.TextLength
-    $rtb.SelectionColor = $C_DIM
-    $rtb.AppendText("[$(Get-Date -Format 'HH:mm:ss')] ")
-    $rtb.SelectionColor = $color
-    $rtb.AppendText("$msg`r`n")
-    $rtb.SelectionStart = $rtb.TextLength
-    $rtb.ScrollToCaret()
-    [System.Windows.Forms.Application]::DoEvents()
-    [System.Windows.Forms.Application]::DoEvents()
+    if ($form.IsDisposed -or $rtb.IsDisposed) { return }
+    try {
+        $color = switch ($level) {
+            'ok'   { $C_OK }
+            'warn' { $C_WARN }
+            'err'  { $C_ERR }
+            'info' { $C_INFO }
+            default { [System.Drawing.Color]::FromArgb(196, 202, 214) }
+        }
+        $rtb.SelectionStart = $rtb.TextLength
+        $rtb.SelectionColor = $C_DIM
+        $rtb.AppendText("[$(Get-Date -Format 'HH:mm:ss')] ")
+        $rtb.SelectionColor = $color
+        $rtb.AppendText("$msg`r`n")
+        $rtb.SelectionStart = $rtb.TextLength
+        $rtb.ScrollToCaret()
+        try { [System.Windows.Forms.Application]::DoEvents() } catch { }
+    } catch { }
 }
 
 # ================= 一键安装 =================
@@ -639,10 +644,10 @@ $btnInstall.Add_Click({
         $isAdmin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
         if ($isAdmin) {
             # 已是管理员: 隐藏窗口执行, 轮询等待期间持续泵消息, 窗口不冻结
-            $p = Start-Process -FilePath 'powershell.exe' -WindowStyle Hidden -PassThru -ArgumentList ('-NoProfile -ExecutionPolicy Bypass -File "' + $setupTask + '"')
+            $p = Start-Process -FilePath 'powershell.exe' -WindowStyle Hidden -PassThru -ArgumentList ('-NoProfile -ExecutionPolicy Bypass -File "' + $setupTask + '" -Quiet')
         } else {
             try {
-                $p = Start-Process -FilePath 'powershell.exe' -Verb RunAs -PassThru -ArgumentList ('-NoProfile -ExecutionPolicy Bypass -File "' + $setupTask + '"')
+                $p = Start-Process -FilePath 'powershell.exe' -Verb RunAs -PassThru -ArgumentList ('-NoProfile -ExecutionPolicy Bypass -File "' + $setupTask + '" -Quiet')
             } catch {
                 Log '✗ 已取消管理员授权（UAC 点了否），安装中止' 'err'
                 return
@@ -652,6 +657,13 @@ $btnInstall.Add_Click({
         while (-not $p.HasExited) {
             [System.Windows.Forms.Application]::DoEvents()
             Start-Sleep -Milliseconds 150
+        }
+        # 等待期间窗口可能已被用户关闭: 安装子进程会独立完成, 界面流程到此为止
+        if ($form.IsDisposed) { return }
+        if ($p.ExitCode -ne 0) {
+            Log '✗ 开机任务安装失败（详见安装目录 install-log.txt）' 'err'
+            Log '  可截图 install-log.txt 内容反馈' 'warn'
+            return
         }
 
         # 7. 验证
@@ -674,12 +686,14 @@ $btnInstall.Add_Click({
             Log '  请确认：已连校园网WiFi / 账号密码正确' 'warn'
         }
     } catch {
-        Log "✗ 出错: $($_.Exception.Message)" 'err'
+        if (-not $form.IsDisposed) { Log "✗ 出错: $($_.Exception.Message)" 'err' }
     } finally {
-        Stop-Progress
-        $btnInstall.Enabled = $true
-        $btnInstall.Text = '一 键 安 装'
-        $btnInstall.BackColor = $C_PRIMARY
+        if (-not $form.IsDisposed) {
+            Stop-Progress
+            $btnInstall.Enabled = $true
+            $btnInstall.Text = '一 键 安 装'
+            $btnInstall.BackColor = $C_PRIMARY
+        }
     }
 })
 
