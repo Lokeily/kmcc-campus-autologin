@@ -379,7 +379,19 @@ $cbCampus.FlatStyle = 'Flat'
 $cbCampus.Font = [System.Drawing.Font]::new($FF_UI, (FS 13), [System.Drawing.FontStyle]::Regular, [System.Drawing.GraphicsUnit]::Pixel)
 foreach ($p in $presets) { [void]$cbCampus.Items.Add($p.Name) }
 [void]$cbCampus.Items.Add('其他学校（手动填门户地址）')
+# 按已有配置回显校区: 防止重装时默认杨林覆盖海源等其他校区配置
 $cbCampus.SelectedIndex = 0
+if ($existing['PortalUrl']) {
+    $matchIdx = -1
+    for ($i = 0; $i -lt $presets.Count; $i++) {
+        if ($presets[$i].Portal -eq $existing['PortalUrl']) { $matchIdx = $i; break }
+    }
+    if ($matchIdx -ge 0) { $cbCampus.SelectedIndex = $matchIdx }
+    elseif ($existing['SchoolName'] -and $existing['SchoolName'] -ne '自定义学校') {
+        # 未收录的校区: 选其他并回填门户
+        $cbCampus.SelectedIndex = 2
+    }
+}
 $form.Controls.Add($cbCampus)
 
 $tbOther = New-Object System.Windows.Forms.TextBox
@@ -397,6 +409,13 @@ $lblOtherTip.ForeColor = $C_DIM
 $lblOtherTip.Font = [System.Drawing.Font]::new($FF_UI, (FS 9), [System.Drawing.FontStyle]::Regular, [System.Drawing.GraphicsUnit]::Pixel)
 $lblOtherTip.UseCompatibleTextRendering = $true
 $form.Controls.Add($lblOtherTip)
+
+# 初始回显: 若选中"其他", 同步输入框内容与可见性
+if ($cbCampus.SelectedIndex -eq 2) {
+    $tbOther.Text = [string]$existing['PortalUrl']
+    $tbOther.Visible = $true
+    $lblOtherTip.Visible = $true
+}
 
 $cbCampus.Add_SelectedIndexChanged({
     $isOther = ($cbCampus.SelectedIndex -eq 2)
