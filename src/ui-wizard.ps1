@@ -402,9 +402,22 @@ $cbCampus.Add_SelectedIndexChanged({
     $isOther = ($cbCampus.SelectedIndex -eq 2)
     $tbOther.Visible = $isOther
     $lblOtherTip.Visible = $isOther
+    if ($isOther) {
+        $btnInstall.Top  = (S 404)
+        $lblLog.Top      = (S 518)
+        $rtb.Top         = (S 548)
+        $lblVer.Top      = (S 820)
+        $form.Height     = (S 850)
+    } else {
+        $btnInstall.Top  = (S 320)
+        $lblLog.Top      = (S 428)
+        $rtb.Top         = (S 458)
+        $lblVer.Top      = (S 740)
+        $form.Height     = (S 770)
+    }
 })
 
-$btnInstall.Left = (S 26); $btnInstall.Top = (S 274); $btnInstall.Width = ($W - (S 52)); $btnInstall.Height = (S 48)
+$btnInstall.Left = (S 26); $btnInstall.Top = (S 320); $btnInstall.Width = ($W - (S 52)); $btnInstall.Height = (S 48)
 $btnInstall.FlatStyle = 'Flat'
 $btnInstall.FlatAppearance.BorderSize = 0
 $btnInstall.FlatAppearance.MouseOverBackColor = $C_PRIM_HO
@@ -420,14 +433,14 @@ $form.Controls.Add($btnInstall)
 # ---- 日志区 ----
 $lblLog = New-Object System.Windows.Forms.Label
 $lblLog.Text = '运行日志'
-$lblLog.Left = (S 30); $lblLog.Top = (S 434); $lblLog.Width = (S 280); $lblLog.Height = (S 30); $lblLog.TextAlign = 'MiddleLeft'
+$lblLog.Left = (S 30); $lblLog.Top = (S 428); $lblLog.Width = (S 280); $lblLog.Height = (S 30); $lblLog.TextAlign = 'MiddleLeft'
 $lblLog.Font = [System.Drawing.Font]::new($FF_UI, (FS 10), [System.Drawing.FontStyle]::Regular, [System.Drawing.GraphicsUnit]::Pixel)
 $lblLog.UseCompatibleTextRendering = $true
 $lblLog.ForeColor = $C_MUTED
 $form.Controls.Add($lblLog)
 
 $rtb = New-Object System.Windows.Forms.RichTextBox
-$rtb.Left = (S 26); $rtb.Top = (S 464); $rtb.Width = ($W - (S 52)); $rtb.Height = (S 170)
+$rtb.Left = (S 26); $rtb.Top = (S 458); $rtb.Width = ($W - (S 52)); $rtb.Height = (S 170)
 $rtb.ReadOnly = $true
 $rtb.BackColor = $C_LOG_BG
 $rtb.ForeColor = [System.Drawing.Color]::FromArgb(206, 212, 224)
