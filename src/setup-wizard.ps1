@@ -1,7 +1,7 @@
 ﻿#Requires -Version 5.1
 <#
   KMCC校园网无感连接 - 极简配置向导 (命令行版)
-  针对昆明城市学院杨林校区 (Dr.COM) 优化, 同服务商的其他校区亦可使用。
+  支持昆明城市学院多校区 (Dr.COM), 同服务商的其他学校亦可使用。
   只需输入账号和密码; 门户/WiFi/认证参数/网段 全部自动检测。
 #>
 $ErrorActionPreference = 'Continue'
