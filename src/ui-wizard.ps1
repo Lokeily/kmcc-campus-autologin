@@ -217,7 +217,7 @@ function Set-RoundRegion($ctrl, [int]$r) {
 $form = New-Object System.Windows.Forms.Form
 $form.Text = 'KMCC校园网无感连接'
 $form.Width = (S 520)
-$form.Height = (S 848)
+$form.Height = (S 852)
 $form.StartPosition = 'CenterScreen'
 $form.FormBorderStyle = 'None'
 $form.BackColor = $C_BG
@@ -362,7 +362,7 @@ $tbPwd  = New-Field '上网密码' (S 190) $existing['Password'] $true $true
 # ---- 主按钮 ----
 $btnInstall = New-Object System.Windows.Forms.Button
 $btnInstall.Text = '一 键 安 装'
-$campusWrapY = (S 264); $otherY = (S 396); $otherTipY = (S 442); $chkAlwaysY = (S 314); $chkTipY = (S 344)
+$campusWrapY = (S 264); $otherY = (S 460); $otherTipY = (S 506); $chkAlwaysY = (S 314); $chkTipY = (S 346)
 # ---- 校区选择 ----
 $lblCampus = New-Object System.Windows.Forms.Label
 $lblCampus.Text = '校区'
@@ -422,8 +422,8 @@ $chkAlways.Cursor = 'Hand'
 $form.Controls.Add($chkAlways)
 
 $lblAlwaysTip = New-Object System.Windows.Forms.Label
-$lblAlwaysTip.Text = "勾选后：每次开机都自动重连校园网并完成认证，稳定不掉线——适合只在学校使用校园网的同学。`n不勾选：开机按关机前连接的网络智能决策——关机前连校园网就自动重连校园网，连个人 WiFi 就保持个人 WiFi（适合宿舍有个人热点 / 路由器的同学）。"
-$lblAlwaysTip.Left = (S 30); $lblAlwaysTip.Top = ($chkTipY); $lblAlwaysTip.Width = ($W - (S 60)); $lblAlwaysTip.Height = (S 56)
+$lblAlwaysTip.Text = "勾选后：每次开机都自动重连校园网并完成认证，稳定不掉线`n不勾选：按关机前的网络智能决策——上次连什么就恢复什么（适合宿舍另有个人热点 / 路由器的同学）"
+$lblAlwaysTip.Left = (S 30); $lblAlwaysTip.Top = ($chkTipY); $lblAlwaysTip.Width = ($W - (S 60)); $lblAlwaysTip.Height = (S 100)
 $lblAlwaysTip.ForeColor = $C_DIM
 $lblAlwaysTip.Font = [System.Drawing.Font]::new($FF_UI, (FS 9), [System.Drawing.FontStyle]::Regular, [System.Drawing.GraphicsUnit]::Pixel)
 $lblAlwaysTip.UseCompatibleTextRendering = $true
@@ -446,26 +446,26 @@ $cbCampus.Add_SelectedIndexChanged({
     $tbOther.Visible = $isOther
     $lblOtherTip.Visible = $isOther
     if ($isOther) {
-        $btnInstall.Top  = (S 486)
-        $lblLog.Top      = (S 594)
-        $rtb.Top         = (S 624)
+        $btnInstall.Top  = (S 536)
+        $lblLog.Top      = (S 636)
+        $rtb.Top         = (S 666)
         $lblVer.Top      = (S 906)
         $form.Height     = (S 936)
     } else {
-        $btnInstall.Top  = (S 398)
-        $lblLog.Top      = (S 506)
-        $rtb.Top         = (S 536)
-        $lblVer.Top      = (S 818)
-        $form.Height     = (S 848)
+        $btnInstall.Top  = (S 454)
+        $lblLog.Top      = (S 552)
+        $rtb.Top         = (S 582)
+        $lblVer.Top      = (S 822)
+        $form.Height     = (S 852)
     }
 })
 
-$btnInstall.Left = (S 26); $btnInstall.Top = (S 398); $btnInstall.Width = ($W - (S 52)); $btnInstall.Height = (S 48)
+$btnInstall.Left = (S 26); $btnInstall.Top = (S 454); $btnInstall.Width = ($W - (S 52)); $btnInstall.Height = (S 48)
 
 $progress = New-Object System.Windows.Forms.ProgressBar
 $progress.Style = 'Marquee'
 $progress.MarqueeAnimationSpeed = 25
-$progress.Left = (S 26); $progress.Top = (S 456); $progress.Width = ($W - (S 52)); $progress.Height = (S 8)
+$progress.Left = (S 26); $progress.Top = (S 512); $progress.Width = ($W - (S 52)); $progress.Height = (S 8)
 $progress.Visible = $false
 $form.Controls.Add($progress)
 
@@ -486,14 +486,14 @@ $form.Controls.Add($btnInstall)
 # ---- 日志区 ----
 $lblLog = New-Object System.Windows.Forms.Label
 $lblLog.Text = '运行日志'
-$lblLog.Left = (S 30); $lblLog.Top = (S 506); $lblLog.Width = (S 280); $lblLog.Height = (S 30); $lblLog.TextAlign = 'MiddleLeft'
+$lblLog.Left = (S 30); $lblLog.Top = (S 552); $lblLog.Width = (S 280); $lblLog.Height = (S 30); $lblLog.TextAlign = 'MiddleLeft'
 $lblLog.Font = [System.Drawing.Font]::new($FF_UI, (FS 10), [System.Drawing.FontStyle]::Regular, [System.Drawing.GraphicsUnit]::Pixel)
 $lblLog.UseCompatibleTextRendering = $true
 $lblLog.ForeColor = $C_MUTED
 $form.Controls.Add($lblLog)
 
 $rtb = New-Object System.Windows.Forms.RichTextBox
-$rtb.Left = (S 26); $rtb.Top = (S 536); $rtb.Width = ($W - (S 52)); $rtb.Height = (S 170)
+$rtb.Left = (S 26); $rtb.Top = (S 582); $rtb.Width = ($W - (S 52)); $rtb.Height = (S 170)
 $rtb.ReadOnly = $true
 $rtb.BackColor = $C_LOG_BG
 $rtb.ForeColor = [System.Drawing.Color]::FromArgb(206, 212, 224)
@@ -506,7 +506,7 @@ Set-RoundRegion $rtb (S 8)
 # ---- 底部 ----
 $lblVer = New-Object System.Windows.Forms.Label
 $lblVer.Text = "$AppVersion  ·  Dr.COM  ·  Win10/11"
-$lblVer.Left = (S 26); $lblVer.Top = (S 818); $lblVer.Width = ($W - (S 52)); $lblVer.Height = (S 22)
+$lblVer.Left = (S 26); $lblVer.Top = (S 822); $lblVer.Width = ($W - (S 52)); $lblVer.Height = (S 22)
 $lblVer.Font = [System.Drawing.Font]::new($FF_UI, (FS 9), [System.Drawing.FontStyle]::Regular, [System.Drawing.GraphicsUnit]::Pixel)
 $lblVer.UseCompatibleTextRendering = $true
 $lblVer.ForeColor = $C_DIM
