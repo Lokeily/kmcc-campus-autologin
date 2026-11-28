@@ -412,8 +412,8 @@ $form.Controls.Add($lblOtherTip)
 
 # ---- 开机WiFi策略: 让用户明确勾选与不勾选的效果 ----
 $chkAlways = New-Object System.Windows.Forms.CheckBox
-$chkAlways.Text = '开机自动重连校园网（只在学校使用校园网的同学请勾选）'
-$chkAlways.Left = (S 26); $chkAlways.Top = ($chkAlwaysY); $chkAlways.Width = ($W - (S 52)); $chkAlways.Height = (S 28)
+$chkAlways.Text = '开机自动重连校园网'
+$chkAlways.Left = (S 26); $chkAlways.Top = ($chkAlwaysY); $chkAlways.Width = ($W - (S 52)); $chkAlways.Height = (S 24)
 $chkAlways.Checked = $true
 $chkAlways.Font = [System.Drawing.Font]::new($FF_UI, (FS 11), [System.Drawing.FontStyle]::Regular, [System.Drawing.GraphicsUnit]::Pixel)
 $chkAlways.UseCompatibleTextRendering = $true
@@ -422,8 +422,8 @@ $chkAlways.Cursor = 'Hand'
 $form.Controls.Add($chkAlways)
 
 $lblAlwaysTip = New-Object System.Windows.Forms.Label
-$lblAlwaysTip.Text = '勾选后：每次开机都自动重连校园网并完成认证，稳定不掉线。`n不勾选：开机按关机前连接的网络智能决策——关机前连校园网就自动重连校园网，连个人 WiFi 就保持个人 WiFi（适合宿舍有个人热点 / 路由器的同学）。'
-$lblAlwaysTip.Left = (S 30); $lblAlwaysTip.Top = ($chkTipY); $lblAlwaysTip.Width = ($W - (S 60)); $lblAlwaysTip.Height = (S 46)
+$lblAlwaysTip.Text = "勾选后：每次开机都自动重连校园网并完成认证，稳定不掉线——适合只在学校使用校园网的同学。`n不勾选：开机按关机前连接的网络智能决策——关机前连校园网就自动重连校园网，连个人 WiFi 就保持个人 WiFi（适合宿舍有个人热点 / 路由器的同学）。"
+$lblAlwaysTip.Left = (S 30); $lblAlwaysTip.Top = ($chkTipY); $lblAlwaysTip.Width = ($W - (S 60)); $lblAlwaysTip.Height = (S 56)
 $lblAlwaysTip.ForeColor = $C_DIM
 $lblAlwaysTip.Font = [System.Drawing.Font]::new($FF_UI, (FS 9), [System.Drawing.FontStyle]::Regular, [System.Drawing.GraphicsUnit]::Pixel)
 $lblAlwaysTip.UseCompatibleTextRendering = $true
@@ -461,6 +461,16 @@ $cbCampus.Add_SelectedIndexChanged({
 })
 
 $btnInstall.Left = (S 26); $btnInstall.Top = (S 398); $btnInstall.Width = ($W - (S 52)); $btnInstall.Height = (S 48)
+
+$progress = New-Object System.Windows.Forms.ProgressBar
+$progress.Style = 'Marquee'
+$progress.MarqueeAnimationSpeed = 25
+$progress.Left = (S 26); $progress.Top = (S 456); $progress.Width = ($W - (S 52)); $progress.Height = (S 8)
+$progress.Visible = $false
+$form.Controls.Add($progress)
+
+function Start-Progress { $script:progress.Visible = $true; $script:btnInstall.Enabled = $false }
+function Stop-Progress  { $script:progress.Visible = $false; $script:btnInstall.Enabled = $true }
 $btnInstall.FlatStyle = 'Flat'
 $btnInstall.FlatAppearance.BorderSize = 0
 $btnInstall.FlatAppearance.MouseOverBackColor = $C_PRIM_HO
@@ -520,6 +530,7 @@ function Log([string]$msg, [string]$level) {
     $rtb.SelectionStart = $rtb.TextLength
     $rtb.ScrollToCaret()
     [System.Windows.Forms.Application]::DoEvents()
+    [System.Windows.Forms.Application]::DoEvents()
 }
 
 # ================= 一键安装 =================
@@ -531,6 +542,7 @@ $btnInstall.Add_Click({
     $btnInstall.Enabled = $false
     $btnInstall.Text = '安 装 中 ...'
     $btnInstall.BackColor = [System.Drawing.Color]::FromArgb(148, 162, 182)
+    Start-Progress
     try {
         $isOther = ($cbCampus.SelectedIndex -eq 2)
         if ($isOther) {
@@ -626,9 +638,20 @@ $btnInstall.Add_Click({
         $setupTask = Join-Path $InstallDir 'setup-task.ps1'
         $isAdmin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
         if ($isAdmin) {
-            & powershell.exe -NoProfile -ExecutionPolicy Bypass -File $setupTask | Out-Null
+            # 已是管理员: 隐藏窗口执行, 轮询等待期间持续泵消息, 窗口不冻结
+            $p = Start-Process -FilePath 'powershell.exe' -WindowStyle Hidden -PassThru -ArgumentList ('-NoProfile -ExecutionPolicy Bypass -File "' + $setupTask + '"')
         } else {
-            Start-Process -FilePath 'powershell.exe' -Verb RunAs -ArgumentList ('-NoProfile -ExecutionPolicy Bypass -File "' + $setupTask + '"') | Out-Null
+            try {
+                $p = Start-Process -FilePath 'powershell.exe' -Verb RunAs -PassThru -ArgumentList ('-NoProfile -ExecutionPolicy Bypass -File "' + $setupTask + '"')
+            } catch {
+                Log '✗ 已取消管理员授权（UAC 点了否），安装中止' 'err'
+                return
+            }
+        }
+        # 轮询等待提权脚本结束, 期间 DoEvents 保持界面响应(进度条持续流动)
+        while (-not $p.HasExited) {
+            [System.Windows.Forms.Application]::DoEvents()
+            Start-Sleep -Milliseconds 150
         }
 
         # 7. 验证
@@ -653,6 +676,7 @@ $btnInstall.Add_Click({
     } catch {
         Log "✗ 出错: $($_.Exception.Message)" 'err'
     } finally {
+        Stop-Progress
         $btnInstall.Enabled = $true
         $btnInstall.Text = '一 键 安 装'
         $btnInstall.BackColor = $C_PRIMARY
