@@ -101,6 +101,7 @@ function Import-Config {
     $Script:FastRetryGap  = [double](Get-Cfg 'FastRetryGap' 0.5)
     $Script:BackoffBase   = [int](Get-Cfg 'BackoffBase' 10)
     $Script:CredBackoffSec = [int](Get-Cfg 'CredBackoffSec' 300)  # 账号/密码错误时暂停秒数(防连续失败触发网关锁号)
+    $Script:BootWifiAlways = ((Get-Cfg 'BootWifiAlwaysConnect' $true) -in @($true, 'True', 'true', '1'))  # 开机是否总是重连校园WiFi(true=焊死, false=智能决策)
     $Script:BackoffMax    = [int](Get-Cfg 'BackoffMax' 60)
 
     $Script:PortalHost = '172.26.3.3'
@@ -458,6 +459,7 @@ $nextWifiTry = [datetime]::MinValue
 $bootGraceUntil = (Get-Date).AddSeconds($Script:BootWaitSec)
 $nextWifiLog = [datetime]::MinValue
 $script:lastLoggedSsid = '__init__'
+$script:respectedUserWifi = $false
 
 while ($true) {
     try {
@@ -510,11 +512,18 @@ while ($true) {
                     #   关机前连的是校园WiFi -> 兜底重连校园WiFi
                     #   关机前连的是其他网络 -> 保留 Windows 正常决策
                     #   状态文件缺失(首次安装) -> 保守兜底
-                    $last = Get-LastWifiSsid
-                    if (-not (Test-Path $Script:StatePath) -or $last -eq $Script:CampusWifiSsid) {
+                    if ($Script:BootWifiAlways) {
+                        # 用户勾选: 无论关机前连什么, 开机都重连校园WiFi(稳定优先)
                         Try-ConnectCampusWifi
                     } else {
-                        Write-Log "开机: 上次连接为 '$last'(非校园WiFi), 保留系统网络决策"
+                        # 智能决策: 关机前连的是校园WiFi才兜底; 连个人WiFi则尊重Windows, 连上校园网后照常自动登录
+                        $last = Get-LastWifiSsid
+                        if (-not (Test-Path $Script:StatePath) -or $last -eq $Script:CampusWifiSsid) {
+                            Try-ConnectCampusWifi
+                        } elseif (-not $script:respectedUserWifi) {
+                            Write-Log "开机: 上次连接为 '$last'(非校园WiFi), 保留系统网络决策"
+                            $script:respectedUserWifi = $true
+                        }
                     }
                     $nextWifiTry = (Get-Date).AddSeconds(30)
                 }
