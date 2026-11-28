@@ -1,6 +1,6 @@
 ﻿#Requires -Version 5.1
 <#
-  KMCC杨林校园网无感连接 - 图形配置向导
+  KMCC校园网无感连接 - 图形配置向导
   针对昆明城市学院杨林校区优化; 同 Dr.COM 服务商其他校区可切换预设或自动探测。
   支持高 DPI 清晰显示; 只需填账号密码, 其余自动检测。
 #>
@@ -215,7 +215,7 @@ function Set-RoundRegion($ctrl, [int]$r) {
 
 # ================= 窗口 =================
 $form = New-Object System.Windows.Forms.Form
-$form.Text = 'KMCC杨林校园网无感连接'
+$form.Text = 'KMCC校园网无感连接'
 $form.Width = (S 520)
 $form.Height = (S 770)
 $form.StartPosition = 'CenterScreen'
@@ -245,8 +245,8 @@ $header.Add_Paint({
     $fSub   = [System.Drawing.Font]::new($FF_UI, (FS 10), [System.Drawing.FontStyle]::Regular, [System.Drawing.GraphicsUnit]::Pixel)
     $bWhite = New-Object System.Drawing.SolidBrush -ArgumentList ([System.Drawing.Color]::White)
     $bSub   = New-Object System.Drawing.SolidBrush -ArgumentList ([System.Drawing.Color]::FromArgb(210, 230, 252))
-    $g.DrawString('KMCC杨林校园网无感连接', $fTitle, $bWhite, [single](S 28), [single](S 16))
-    $g.DrawString('昆明城市学院 · 杨林校区 · 开机自动认证', $fSub, $bSub, [single](S 30), [single](S 62))
+    $g.DrawString('KMCC校园网无感连接', $fTitle, $bWhite, [single](S 28), [single](S 16))
+    $g.DrawString('昆明城市学院 · 开机自动认证 · 多校区支持', $fSub, $bSub, [single](S 30), [single](S 62))
     $fTitle.Dispose(); $fSub.Dispose(); $bWhite.Dispose(); $bSub.Dispose()
     $bx = $s.Width - (S 30) - (S 24); $by = (S 12); $bw = (S 24)
     if ($script:closeHover) {
@@ -634,7 +634,7 @@ $btnInstall.Add_Click({
     }
 })
 
-Log "欢迎使用 KMCC杨林校园网无感连接 $AppVersion" 'info'
+Log "欢迎使用 KMCC校园网无感连接 $AppVersion" 'info'
 Log '填好账号密码后点"一键安装"即可'
 
 try { Add-Content $bootLog '4-before-show' } catch { }
