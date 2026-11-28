@@ -63,16 +63,15 @@ $presets = @(
         Mode    = 'md5'
     },
     [pscustomobject]@{
-        Name    = '其他学校（自动探测）'
-        Portal  = ''
+        Name    = '昆明城市学院（海源校区）'
+        Portal  = 'http://192.168.0.2/0.htm'
         Wifi    = ''
-        IpRegex = ''
+        IpRegex = '^192\.168\.0\.'
         Pid     = '2'
         Calg    = '12345678'
         Mode    = 'md5'
     }
 )
-
 # ================= 自动检测 =================
 function Get-LocalIPv4 {
     $out = @()
@@ -218,7 +217,7 @@ function Set-RoundRegion($ctrl, [int]$r) {
 $form = New-Object System.Windows.Forms.Form
 $form.Text = 'KMCC杨林校园网无感连接'
 $form.Width = (S 520)
-$form.Height = (S 700)
+$form.Height = (S 770)
 $form.StartPosition = 'CenterScreen'
 $form.FormBorderStyle = 'None'
 $form.BackColor = $C_BG
@@ -363,6 +362,49 @@ $tbPwd  = New-Field '上网密码' (S 190) $existing['Password'] $true $true
 # ---- 主按钮 ----
 $btnInstall = New-Object System.Windows.Forms.Button
 $btnInstall.Text = '一 键 安 装'
+$campusWrapY = (S 264); $otherY = (S 320); $otherTipY = (S 364)
+# ---- 校区选择 ----
+$lblCampus = New-Object System.Windows.Forms.Label
+$lblCampus.Text = '校区'
+$lblCampus.Left = (S 30); $lblCampus.Top = (S 236); $lblCampus.Width = (S 280); $lblCampus.Height = (S 30)
+$lblCampus.TextAlign = 'MiddleLeft'
+$lblCampus.Font = [System.Drawing.Font]::new($FF_UI, (FS 11), [System.Drawing.FontStyle]::Regular, [System.Drawing.GraphicsUnit]::Pixel)
+$lblCampus.UseCompatibleTextRendering = $true
+$lblCampus.ForeColor = $C_TXT
+$form.Controls.Add($lblCampus)
+
+$cbCampus = New-Object System.Windows.Forms.ComboBox
+$cbCampus.Left = (S 26); $cbCampus.Top = ($campusWrapY); $cbCampus.Width = ($W - (S 52)); $cbCampus.Height = (S 46)
+$cbCampus.DropDownStyle = 'DropDownList'
+$cbCampus.FlatStyle = 'Flat'
+$cbCampus.Font = [System.Drawing.Font]::new($FF_UI, (FS 13), [System.Drawing.FontStyle]::Regular, [System.Drawing.GraphicsUnit]::Pixel)
+foreach ($p in $presets) { [void]$cbCampus.Items.Add($p.Name) }
+[void]$cbCampus.Items.Add('其他学校（手动填门户地址）')
+$cbCampus.SelectedIndex = 0
+$form.Controls.Add($cbCampus)
+
+$tbOther = New-Object System.Windows.Forms.TextBox
+$tbOther.Left = (S 26); $tbOther.Top = ($otherY); $tbOther.Width = ($W - (S 52)); $tbOther.Height = (S 40)
+$tbOther.BorderStyle = 'FixedSingle'
+$tbOther.Visible = $false
+$tbOther.Font = [System.Drawing.Font]::new($FF_UI, (FS 11), [System.Drawing.FontStyle]::Regular, [System.Drawing.GraphicsUnit]::Pixel)
+$form.Controls.Add($tbOther)
+
+$lblOtherTip = New-Object System.Windows.Forms.Label
+$lblOtherTip.Text = '填写认证页完整网址，如 http://192.168.0.2/0.htm'
+$lblOtherTip.Left = (S 30); $lblOtherTip.Top = ($otherTipY); $lblOtherTip.Width = (S 400); $lblOtherTip.Height = (S 22)
+$lblOtherTip.Visible = $false
+$lblOtherTip.ForeColor = $C_DIM
+$lblOtherTip.Font = [System.Drawing.Font]::new($FF_UI, (FS 9), [System.Drawing.FontStyle]::Regular, [System.Drawing.GraphicsUnit]::Pixel)
+$lblOtherTip.UseCompatibleTextRendering = $true
+$form.Controls.Add($lblOtherTip)
+
+$cbCampus.Add_SelectedIndexChanged({
+    $isOther = ($cbCampus.SelectedIndex -eq 2)
+    $tbOther.Visible = $isOther
+    $lblOtherTip.Visible = $isOther
+})
+
 $btnInstall.Left = (S 26); $btnInstall.Top = (S 274); $btnInstall.Width = ($W - (S 52)); $btnInstall.Height = (S 48)
 $btnInstall.FlatStyle = 'Flat'
 $btnInstall.FlatAppearance.BorderSize = 0
@@ -379,14 +421,14 @@ $form.Controls.Add($btnInstall)
 # ---- 日志区 ----
 $lblLog = New-Object System.Windows.Forms.Label
 $lblLog.Text = '运行日志'
-$lblLog.Left = (S 30); $lblLog.Top = (S 334); $lblLog.Width = (S 280); $lblLog.Height = (S 30); $lblLog.TextAlign = 'MiddleLeft'
+$lblLog.Left = (S 30); $lblLog.Top = (S 434); $lblLog.Width = (S 280); $lblLog.Height = (S 30); $lblLog.TextAlign = 'MiddleLeft'
 $lblLog.Font = [System.Drawing.Font]::new($FF_UI, (FS 10), [System.Drawing.FontStyle]::Regular, [System.Drawing.GraphicsUnit]::Pixel)
 $lblLog.UseCompatibleTextRendering = $true
 $lblLog.ForeColor = $C_MUTED
 $form.Controls.Add($lblLog)
 
 $rtb = New-Object System.Windows.Forms.RichTextBox
-$rtb.Left = (S 26); $rtb.Top = (S 364); $rtb.Width = ($W - (S 52)); $rtb.Height = (S 170)
+$rtb.Left = (S 26); $rtb.Top = (S 464); $rtb.Width = ($W - (S 52)); $rtb.Height = (S 170)
 $rtb.ReadOnly = $true
 $rtb.BackColor = $C_LOG_BG
 $rtb.ForeColor = [System.Drawing.Color]::FromArgb(206, 212, 224)
@@ -396,78 +438,10 @@ $rtb.ScrollBars = 'Vertical'
 $form.Controls.Add($rtb)
 Set-RoundRegion $rtb (S 8)
 
-# ---- 高级设置(折叠) ----
-$btnAdv = New-Object System.Windows.Forms.Button
-$btnAdv.Text = '▸ 高级设置（切换学校 / 手动填门户）'
-$btnAdv.Left = (S 26); $btnAdv.Top = (S 548); $btnAdv.Width = ($W - (S 52)); $btnAdv.Height = (S 30)
-$btnAdv.FlatStyle = 'Flat'
-$btnAdv.FlatAppearance.BorderSize = 0
-$btnAdv.TextAlign = 'MiddleLeft'
-$btnAdv.BackColor = $C_BG
-$btnAdv.ForeColor = $C_MUTED
-$btnAdv.Font = [System.Drawing.Font]::new($FF_UI, (FS 10), [System.Drawing.FontStyle]::Regular, [System.Drawing.GraphicsUnit]::Pixel)
-$btnAdv.UseCompatibleTextRendering = $true
-$btnAdv.Cursor = 'Hand'
-$form.Controls.Add($btnAdv)
-
-$pnlAdv = New-Object System.Windows.Forms.Panel
-$pnlAdv.Left = (S 26); $pnlAdv.Top = (S 580); $pnlAdv.Width = ($W - (S 52)); $pnlAdv.Height = (S 84)
-$pnlAdv.BackColor = $C_BG
-$pnlAdv.Visible = $false
-$form.Controls.Add($pnlAdv)
-
-$lblPreset = New-Object System.Windows.Forms.Label
-$lblPreset.Text = '学校预设'
-$lblPreset.Left = 0; $lblPreset.Top = 0; $lblPreset.Width = (S 76); $lblPreset.Height = (S 24)
-$lblPreset.Font = [System.Drawing.Font]::new($FF_UI, (FS 10), [System.Drawing.FontStyle]::Regular, [System.Drawing.GraphicsUnit]::Pixel)
-$lblPreset.UseCompatibleTextRendering = $true
-$lblPreset.ForeColor = $C_MUTED
-$pnlAdv.Controls.Add($lblPreset)
-
-$cbPreset = New-Object System.Windows.Forms.ComboBox
-$cbPreset.Left = (S 80); $cbPreset.Top = 0; $cbPreset.Width = (S 300); $cbPreset.Height = (S 28)
-$cbPreset.DropDownStyle = 'DropDownList'
-$cbPreset.Font = [System.Drawing.Font]::new($FF_UI, (FS 10), [System.Drawing.FontStyle]::Regular, [System.Drawing.GraphicsUnit]::Pixel)
-foreach ($p in $presets) { [void]$cbPreset.Items.Add($p.Name) }
-$cbPreset.SelectedIndex = 0
-$pnlAdv.Controls.Add($cbPreset)
-
-$lblPortal = New-Object System.Windows.Forms.Label
-$lblPortal.Text = '门户地址'
-$lblPortal.Left = 0; $lblPortal.Top = (S 40); $lblPortal.Width = (S 76); $lblPortal.Height = (S 24)
-$lblPortal.Font = [System.Drawing.Font]::new($FF_UI, (FS 10), [System.Drawing.FontStyle]::Regular, [System.Drawing.GraphicsUnit]::Pixel)
-$lblPortal.UseCompatibleTextRendering = $true
-$lblPortal.ForeColor = $C_MUTED
-$pnlAdv.Controls.Add($lblPortal)
-
-$tbPortal = New-Object System.Windows.Forms.TextBox
-$tbPortal.Left = (S 80); $tbPortal.Top = (S 38); $tbPortal.Width = (S 300); $tbPortal.Height = (S 28)
-$tbPortal.BorderStyle = 'FixedSingle'
-$tbPortal.Font = [System.Drawing.Font]::new($FF_UI, (FS 10), [System.Drawing.FontStyle]::Regular, [System.Drawing.GraphicsUnit]::Pixel)
-$pnlAdv.Controls.Add($tbPortal)
-
-$lblTip = New-Object System.Windows.Forms.Label
-$lblTip.Text = '留空 = 自动探测；也可从上方预设选择学校'
-$lblTip.Left = (S 80); $lblTip.Top = (S 66); $lblTip.Width = (S 340); $lblTip.Height = (S 20)
-$lblTip.ForeColor = $C_DIM
-$lblTip.Font = [System.Drawing.Font]::new($FF_UI, (FS 9), [System.Drawing.FontStyle]::Regular, [System.Drawing.GraphicsUnit]::Pixel)
-$lblTip.UseCompatibleTextRendering = $true
-$pnlAdv.Controls.Add($lblTip)
-
-$cbPreset.Add_SelectedIndexChanged({
-    $p = $presets[$cbPreset.SelectedIndex]
-    if ($p.Portal) { $tbPortal.Text = $p.Portal }
-})
-
-$btnAdv.Add_Click({
-    $pnlAdv.Visible = -not $pnlAdv.Visible
-    $btnAdv.Text = if ($pnlAdv.Visible) { '▾ 高级设置（切换学校 / 手动填门户）' } else { '▸ 高级设置（切换学校 / 手动填门户）' }
-})
-
 # ---- 底部 ----
 $lblVer = New-Object System.Windows.Forms.Label
 $lblVer.Text = "$AppVersion  ·  Dr.COM  ·  Win10/11"
-$lblVer.Left = (S 26); $lblVer.Top = (S 670); $lblVer.Width = ($W - (S 52)); $lblVer.Height = (S 22)
+$lblVer.Left = (S 26); $lblVer.Top = (S 740); $lblVer.Width = ($W - (S 52)); $lblVer.Height = (S 22)
 $lblVer.Font = [System.Drawing.Font]::new($FF_UI, (FS 9), [System.Drawing.FontStyle]::Regular, [System.Drawing.GraphicsUnit]::Pixel)
 $lblVer.UseCompatibleTextRendering = $true
 $lblVer.ForeColor = $C_DIM
@@ -503,11 +477,25 @@ $btnInstall.Add_Click({
     $btnInstall.Text = '安 装 中 ...'
     $btnInstall.BackColor = [System.Drawing.Color]::FromArgb(148, 162, 182)
     try {
-        $preset = $presets[$cbPreset.SelectedIndex]
+        $isOther = ($cbCampus.SelectedIndex -eq 2)
+        if ($isOther) {
+            $preset = [pscustomobject]@{
+                Name    = '自定义学校'
+                Portal  = ''
+                Wifi    = ''
+                IpRegex = ''
+                Pid     = '2'
+                Calg    = '12345678'
+                Mode    = 'md5'
+            }
+        } else {
+            $preset = $presets[$cbCampus.SelectedIndex]
+        }
         Log '开始安装' 'info'
 
-        # 1. 门户: 手填 > 预设 > 自动探测
-        $portal = $tbPortal.Text.Trim()
+        # 1. 门户: 其他=手填 > 预设 > 自动探测
+        $portal = ''
+        if ($isOther) { $portal = $tbOther.Text.Trim() }
         if (-not $portal) { $portal = $preset.Portal }
         if (-not $portal) {
             Log '→ 正在自动探测门户地址 ...'
@@ -515,9 +503,10 @@ $btnInstall.Add_Click({
         }
         if (-not $portal) {
             Log '✗ 没能自动找到门户地址' 'warn'
-            Log '  请展开"高级设置"，选择学校或粘贴认证页地址' 'warn'
-            $pnlAdv.Visible = $true
-            $btnAdv.Text = '▾ 高级设置（切换学校 / 手动填门户）'
+            Log '  请在校区中选择"其他学校"，粘贴认证页地址' 'warn'
+            $cbCampus.SelectedIndex = 2
+            $tbOther.Visible = $true
+            $lblOtherTip.Visible = $true
             return
         }
         if ($portal -notmatch '^https?://') { $portal = 'http://' + $portal }
@@ -543,6 +532,14 @@ $btnInstall.Add_Click({
         $myIp = @(Get-LocalIPv4) | Select-Object -First 1
         $ipRegex = Guess-CampusRegex $myIp
         if (-not $ipRegex) { $ipRegex = $preset.IpRegex }
+        # 修复: 本机当前在线(已认证)时拿到的可能是普通网卡IP, 若与门户同段则用门户IP推导
+        if ($portal -match '^https?://(\d+\.\d+\.\d+\.\d+)') {
+            $portalIp = $Matches[1]
+            if ($myIp -and ($myIp -notmatch '^172\.' -and $myIp -notmatch '^192\.168\.0\.')) {
+                $pIp = Guess-CampusRegex $portalIp
+                if ($pIp) { $ipRegex = $pIp; Log "· 网段按门户地址推导: $ipRegex" }
+            }
+        }
         if ($ipRegex) { Log "✓ 校园网段  $ipRegex" 'ok' }
         else { Log '· 未取到 IP，按门户可达判断' }
 
