@@ -1,0 +1,191 @@
+# -*- coding: utf-8 -*-
+"""
+打包脚本: 从 src/ 生成 dist/ 下的两个安装包
+  - 校园网助手-一键安装.bat  (单文件, 内嵌全部脚本)
+  - 校园网助手-安装版.exe    (IExpress 自解压 + 图形向导)
+用法: python tools/build.py
+"""
+import os, io, shutil, zipfile, base64, json, subprocess, time
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+SRC  = os.path.join(ROOT, 'src')
+OUT  = os.path.join(ROOT, 'dist')
+TMP  = os.path.join(os.environ.get('TEMP', '.'), 'pkgbuild')
+
+CORE = [
+    'campus-autologin.ps1',
+    'setup-wizard.ps1', 'setup-wizard.bat',
+    'setup-task.ps1',
+    'elevate.ps1', 'install-admin.bat',
+    'reload.ps1', 'reload.bat',
+    'check-status.ps1', 'check-status.bat',
+    'ui-wizard.ps1',
+    u'使用说明.txt',
+]
+
+BLANK_CFG = {
+    "PortalUrl": "", "Account": "", "Password": "",
+    "PasswordMode": "md5", "AuthPid": "2", "Calg": "12345678",
+    "AccountSuffix": "", "CampusWifiSsid": "", "CampusIpRegex": "",
+    "ProbeHosts": ["223.5.5.5", "114.114.114.114", "119.29.29.29"],
+    "ProbePort": 53, "ProbeTimeoutMs": 600,
+    "OnlineCheckSec": 0.3, "FastRetryGap": 0.3,
+}
+
+os.makedirs(OUT, exist_ok=True)
+shutil.rmtree(TMP, ignore_errors=True)
+os.makedirs(TMP)
+
+payload = {}
+for name in CORE:
+    p = os.path.join(SRC, name)
+    if not os.path.exists(p):
+        raise SystemExit('MISSING: ' + p)
+    payload[name] = open(p, 'rb').read()
+payload['config.json'] = json.dumps(BLANK_CFG, ensure_ascii=False, indent=2).encode('utf-8')
+
+# ---------- 1) 单文件 .bat ----------
+buf = io.BytesIO()
+with zipfile.ZipFile(buf, 'w', zipfile.ZIP_DEFLATED) as zf:
+    for name, data in payload.items():
+        zf.writestr(name, data)
+b64zip = base64.b64encode(buf.getvalue()).decode('ascii')
+
+ps_bat = (
+    '& { '
+    "$src='%~f0'; "
+    "$raw=[IO.File]::ReadAllText($src); "
+    "$tag='::'+'PAY'+'DATA::'; $endtag='::'+'END'+'PAYLOAD::'; "
+    "$m=[regex]::Match($raw,'(?s)'+[regex]::Escape($tag)+'(.*?)'+[regex]::Escape($endtag)); "
+    "if(-not $m.Success){ Write-Host 'ERROR: package data missing'; exit 1 }; "
+    "$b64=($m.Groups[1].Value -replace '\\s',''); "
+    "$zip=[IO.Path]::Combine($env:TEMP,'campus_install_pkg.zip'); "
+    "[IO.File]::WriteAllBytes($zip,[Convert]::FromBase64String($b64)); "
+    "$dir=[Environment]::GetEnvironmentVariable('CAMPUS_INSTALL_DIR'); "
+    "if(-not $dir){ $dir=[IO.Path]::Combine($env:LOCALAPPDATA,'CampusAutoLogin') }; "
+    "$stage=[IO.Path]::Combine($env:TEMP,'campus_stage_'+[guid]::NewGuid().ToString('N')); "
+    "Add-Type -AssemblyName System.IO.Compression.FileSystem; "
+    "[IO.Compression.ZipFile]::ExtractToDirectory($zip,$stage); "
+    "Remove-Item $zip -Force -ErrorAction SilentlyContinue; "
+    "if(-not (Test-Path ([IO.Path]::Combine($stage,'campus-autologin.ps1')))){ Write-Host 'ERROR: extract failed'; exit 1 }; "
+    "$cfgOld=[IO.Path]::Combine($dir,'config.json'); "
+    "if(Test-Path $cfgOld){ Copy-Item -LiteralPath $cfgOld -Destination ([IO.Path]::Combine($stage,'config.json')) -Force }; "
+    "$backup=$null; "
+    "if(Test-Path $dir){ $backup=[IO.Path]::Combine($env:TEMP,'campus_backup_'+[guid]::NewGuid().ToString('N')); Move-Item -LiteralPath $dir -Destination $backup -Force }; "
+    "Move-Item -LiteralPath $stage -Destination $dir -Force; "
+    "if(-not (Test-Path ([IO.Path]::Combine($dir,'campus-autologin.ps1')))){ "
+    "Write-Host 'ERROR: install failed, rolling back'; "
+    "if($backup){ Move-Item -LiteralPath $backup -Destination $dir -Force }; exit 1 }; "
+    "if($backup){ Remove-Item -LiteralPath $backup -Recurse -Force -ErrorAction SilentlyContinue }; "
+    "Write-Host 'Installed OK'; "
+    "if('%~1' -ne 'test'){ Start-Process -FilePath ([IO.Path]::Combine($dir,'setup-wizard.bat')) } "
+    '}'
+)
+bat_text = (
+    '@echo off\r\n'
+    'title Campus Network Auto Login - Installer\r\n'
+    'powershell.exe -NoProfile -ExecutionPolicy Bypass -Command "' + ps_bat + '"\r\n'
+    'exit /b\r\n'
+    '::PAYDATA::\r\n' + b64zip + '\r\n::ENDPAYLOAD::\r\n'
+)
+bat_path = os.path.join(OUT, u'KMCC杨林校园网无感连接-一键安装.bat')
+open(bat_path, 'wb').write(bat_text.encode('ascii'))
+
+zip_path = os.path.join(OUT, u'KMCC杨林校园网无感连接-一键安装.zip')
+with zipfile.ZipFile(zip_path, 'w', zipfile.ZIP_DEFLATED) as z:
+    z.write(bat_path, u'KMCC杨林校园网无感连接-一键安装.bat')
+
+# ---------- 2) 图形版 .exe ----------
+d = {}
+for name, data in payload.items():
+    d[name] = base64.b64encode(data).decode('ascii')
+open(os.path.join(TMP, 'payload.dat'), 'w', encoding='ascii').write(json.dumps(d, ensure_ascii=True))
+
+run_ps1 = r"""$ErrorActionPreference = 'SilentlyContinue'
+$log = Join-Path $env:TEMP 'campus_install_trace.txt'
+"[$(Get-Date -Format 'yyyy-MM-dd HH:mm:ss')] run.ps1 start" | Set-Content $log -Encoding UTF8
+
+$dir = $PSScriptRoot
+$obj = (Get-Content -Raw (Join-Path $dir 'payload.dat')) | ConvertFrom-Json
+$unpack = Join-Path $env:TEMP '__campus_unpack'
+Remove-Item $unpack -Recurse -Force -ErrorAction SilentlyContinue
+New-Item $unpack -ItemType Directory -Force | Out-Null
+foreach ($p in $obj.PSObject.Properties) {
+    $b = [Convert]::FromBase64String($p.Value)
+    [IO.File]::WriteAllBytes((Join-Path $unpack $p.Name), $b)
+}
+$inst = Join-Path $env:LOCALAPPDATA 'CampusAutoLogin'
+New-Item $inst -ItemType Directory -Force | Out-Null
+Get-ChildItem $unpack -File | Where-Object { $_.Name -ne 'config.json' } | Copy-Item -Destination $inst -Force
+if (-not (Test-Path (Join-Path $inst 'config.json'))) {
+    Copy-Item (Join-Path $unpack 'config.json') $inst -Force
+}
+Add-Content $log 'files copied'
+$psi = New-Object System.Diagnostics.ProcessStartInfo
+$psi.FileName = 'powershell.exe'
+$psi.Arguments = '-NoProfile -ExecutionPolicy Bypass -File "' + (Join-Path $inst 'ui-wizard.ps1') + '" -InstallDir "' + $inst + '"'
+$psi.UseShellExecute = $false
+$psi.CreateNoWindow = $true
+try {
+    $proc = [System.Diagnostics.Process]::Start($psi)
+    Add-Content $log ("started ui PID=" + $proc.Id + " args=" + $psi.Arguments)
+} catch {
+    Add-Content $log ("START FAILED: " + $_.Exception.Message)
+}
+"""
+open(os.path.join(TMP, 'run.ps1'), 'wb').write(b'\xef\xbb\xbf' + run_ps1.replace('\n', '\r\n').encode('utf-8'))
+
+sed = '''[Version]
+Class=IEXPRESS
+SEDVersion=3
+[Options]
+PackagePurpose=InstallApp
+ShowInstallProgramWindow=0
+HideExtractAnimation=1
+UseLongFileName=1
+InsideCompressed=0
+CAB_FixedSize=0
+CAB_ResvCodeSigning=0
+RebootMode=N
+InstallPrompt=%InstallPrompt%
+DisplayLicense=%DisplayLicense%
+FinishMessage=%FinishMessage%
+TargetName=%TargetName%
+FriendlyName=%FriendlyName%
+AppLaunched=%AppLaunched%
+PostInstallCmd=%PostInstallCmd%
+AdminQuietInstCmd=%AdminQuietInstCmd%
+UserQuietInstCmd=%UserQuietInstCmd%
+SourceFiles=SourceFiles
+[Strings]
+InstallPrompt=
+DisplayLicense=
+FinishMessage=
+TargetName=''' + os.path.join(TMP, 'campus_gui.exe') + '''
+FriendlyName=KMCC杨林校园网无感连接
+AppLaunched=powershell.exe -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File run.ps1
+PostInstallCmd=<None>
+AdminQuietInstCmd=
+UserQuietInstCmd=
+FILE0="payload.dat"
+FILE1="run.ps1"
+[SourceFiles]
+SourceFiles0=''' + TMP + '\\' + '''
+[SourceFiles0]
+%FILE0%=
+%FILE1%=
+'''
+open(os.path.join(TMP, 'gui.sed'), 'w', encoding='utf-8').write(sed)
+
+subprocess.run(['C:\\Windows\\System32\\iexpress.exe', '/N', '/Q', os.path.join(TMP, 'gui.sed')], check=False)
+time.sleep(3)
+exe_tmp = os.path.join(TMP, 'campus_gui.exe')
+if os.path.exists(exe_tmp):
+    shutil.copy2(exe_tmp, os.path.join(OUT, u'KMCC杨林校园网无感连接-安装版.exe'))
+    print('EXE OK:', os.path.getsize(exe_tmp))
+else:
+    print('EXE FAILED (需要 Windows 自带的 iexpress.exe)')
+
+print('BAT OK:', os.path.getsize(bat_path))
+print('ZIP OK:', os.path.getsize(zip_path))
+print('Credentials embedded: NONE (blank template)')

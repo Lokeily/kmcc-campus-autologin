@@ -1,0 +1,16 @@
+{
+  "PortalUrl": "http://172.26.3.3/0.htm",
+  "Account": "your-student-id",
+  "Password": "your-password",
+  "PasswordMode": "md5",
+  "AuthPid": "2",
+  "Calg": "12345678",
+  "AccountSuffix": "",
+  "CampusWifiSsid": "YOUR-CAMPUS-WIFI",
+  "CampusIpRegex": "^172\\.(1[6-9]|2[0-9]|3[01])\\.",
+  "ProbeHosts": ["223.5.5.5", "114.114.114.114", "119.29.29.29"],
+  "ProbePort": 53,
+  "ProbeTimeoutMs": 500,
+  "OnlineCheckSec": 0.2,
+  "FastRetryGap": 0.3
+}

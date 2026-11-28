@@ -1,0 +1,24 @@
+# ===== 本机配置（含账号密码，绝对不要提交）=====
+config.json
+
+# ===== 运行日志 =====
+*.log
+*.log.old
+install-log.txt
+status-log.txt
+reload-log.txt
+wifi-fix-log.txt
+
+# ===== 临时文件 =====
+*.tmp
+*.bak
+~$*
+Thumbs.db
+desktop.ini
+.DS_Store
+
+# ===== 打包中间产物 =====
+tools/_build/
+
+# ===== WorkBuddy 项目内部数据（不提交）=====
+.workbuddy-ai/
