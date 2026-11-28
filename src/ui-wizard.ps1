@@ -590,8 +590,9 @@ $btnInstall.Add_Click({
         } catch { }
         if ($netOk) {
             Log '✓ 安装完成，网络已连通' 'ok'
+            Log '  提示: 以后修改密码后重新打开本软件一键安装即可, 配置自动保留' 'ok'
             Log '  掉线后约 0.45 秒自动重连，游戏不断线' 'ok'
-            [System.Windows.Forms.MessageBox]::Show("安装完成！`n`n开机自动联网，掉线约 0.45 秒自动重连。`n建议重启一次验证。", '完成', 'OK', 'Information') | Out-Null
+            [System.Windows.Forms.MessageBox]::Show("安装完成！`n`n开机自动联网，掉线约 0.45 秒自动重连。`n建议重启一次验证。`n`n小提示：以后如果修改了校园网密码，再次打开本软件，输入新密码后点一键安装即可——安装会自动停掉并替换旧版本，你的其他配置会原样保留。", '完成', 'OK', 'Information') | Out-Null
         } else {
             Log '⚠ 已安装，但当前未检测到联网' 'warn'
             Log '  请确认：已连校园网WiFi / 账号密码正确' 'warn'
