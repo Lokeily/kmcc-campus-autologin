@@ -99,6 +99,7 @@ function Import-Config {
     $Script:MaxFastRetry  = [int](Get-Cfg 'MaxFastRetry' 8)
     $Script:FastRetryGap  = [double](Get-Cfg 'FastRetryGap' 0.5)
     $Script:BackoffBase   = [int](Get-Cfg 'BackoffBase' 10)
+    $Script:CredBackoffSec = [int](Get-Cfg 'CredBackoffSec' 300)  # 账号/密码错误时暂停秒数(防连续失败触发网关锁号)
     $Script:BackoffMax    = [int](Get-Cfg 'BackoffMax' 60)
 
     $Script:PortalHost = '172.26.3.3'
@@ -151,13 +152,67 @@ function Get-LocalIPv4 {
     return $out
 }
 
+# 账号/密码错误弹窗(独立 powershell 进程, 不阻塞主循环; 用户会话下可见)
+function Show-CredentialAlert([string]$msga) {
+    # msga 经 base64 传递给弹窗进程, 避免任何引号转义问题
+    try {
+        $payload = [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($msga))
+        $inner   = 'Add-Type -AssemblyName System.Windows.Forms; $m=[Text.Encoding]::UTF8.GetString([Convert]::FromBase64String(@B64@)); $t=[Text.Encoding]::UTF8.GetString([Convert]::FromBase64String(@TXT@)); [void][System.Windows.Forms.MessageBox]::Show($t+"`n`n网关提示: "+$m, [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String(@TTL@)),0,48)'
+        $b64msg = [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($msga))
+        $b64txt = [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes("账号或密码错误，网关已拒绝认证。`n`n自动登录已暂停，避免账号被网关锁定。`n请打开设置界面核对账号密码并保存，保存后程序会自动用新配置重试。"))
+        $b64ttl = [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes('KMCC 登录失败'))
+        $cmd    = $inner.Replace('@B64@', "'$b64msg'").Replace('@TXT@', "'$b64txt'").Replace('@TTL@', "'$b64ttl'")
+        $enc    = [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($cmd))
+        Start-Process powershell -ArgumentList "-NoProfile -WindowStyle Hidden -EncodedCommand $enc" -WindowStyle Hidden
+        Write-Log '[*] 已弹出账号/密码错误提示窗口'
+    } catch {
+        Write-Log "[!] 弹窗失败(后台任务无交互桌面?): $($_.Exception.Message)"
+    }
+}
+
+# 门户内容指纹校验: GET 登录页并匹配 Dr.COM 特征字段
+# 场景: 海源等 192.168.x 校园网与家庭路由器网段重叠时, 仅凭 IP 无法区分在校/在家
+# 家中即便有设备占用门户 IP, 也不会返回 Dr.COM 认证页内容 -> 指纹必不匹配
+function Test-PortalFingerprint {
+    try {
+        $req = [System.Net.HttpWebRequest]::Create($Script:PortalUrl)
+        $req.Method      = 'GET'
+        $req.Timeout     = 2500
+        $req.ReadWriteTimeout = 2500
+        $req.Proxy       = $null
+        $req.KeepAlive   = $false
+        $resp = $req.GetResponse()
+        $sr   = New-Object System.IO.StreamReader -ArgumentList $resp.GetResponseStream(),([System.Text.Encoding]::GetEncoding('GB18030'))
+        $html = $sr.ReadToEnd()
+        $sr.Close(); $resp.Close()
+        if ($html -match $Script:PortalFingerprint) { return $true }
+    } catch { }
+    return $false
+}
+
 # 真正的校园网位置判定(轻量版)
+# 逻辑: 网段正则 -> (配置了指纹时)内容二次确认, 连续失败 FPMissTolerance 次才改判离校
 function Test-OnCampusNow {
     if ($Script:CampusIpRegex -ne '') {
+        $ipMatch = $false
         foreach ($ip in (Get-LocalIPv4)) {
-            if ($ip -match $Script:CampusIpRegex) { return $true }
+            if ($ip -match $Script:CampusIpRegex) { $ipMatch = $true; break }
         }
-        return $false
+        if (-not $ipMatch) { return $false }
+        if ($Script:PortalFingerprint -ne '') {
+            if (Test-PortalFingerprint) {
+                $script:fpMissStreak = 0
+                return $true
+            }
+            $script:fpMissStreak++
+            if ($script:fpMissStreak -lt $Script:FPMissTolerance) {
+                Write-Log "门户指纹校验未通过($script:fpMissStreak/$($Script:FPMissTolerance)), 暂保持在校判定"
+                return $true
+            }
+            Write-Log '门户指纹连续多次不匹配, 判定已离开校园网(同网段但无Dr.COM认证页)'
+            return $false
+        }
+        return $true
     }
     return (Test-PortalReachable)
 }
@@ -256,6 +311,8 @@ function Get-SubmitPassword {
 # 提交登录; -Quick = 抢回模式(只验TCP, 跳过HTTP严格确认, 最快恢复)
 function Invoke-CampusLogin([switch]$Quick) {
     if (-not $Script:Username) {
+        $Script:LastDenyKind = 'credential'
+        $Script:LastMsga = '未配置账号'
         Write-Log '[X] 未配置账号, 请先运行 setup-wizard.bat 完成配置'
         return $false
     }
@@ -284,15 +341,28 @@ function Invoke-CampusLogin([switch]$Quick) {
         $sr.Close(); $resp.Close()
         $msga = ''
         if ($text -match "msga='([^']*)'") { $msga = $Matches[1] }
-        if ($msga -match 'error|fail|invalid|人数|限制|超') {
-            Write-Log "登录被网关拒绝 msga=$msga"
+        if ($msga -ne '') {   # msga 非空即网关拒绝(纯中文提示如'用户或密码不对'不含英文关键字)
+            # 失败分类: credential=账号/密码错误(确定性,重试无用且可能撞锁号)
+            #           gateway=其他网关拒绝(如人数/时段/余额,视策略而定)
+            if ($msga -match '密码|口令|password|用户名|用户不存在|账号|帐号|账户|id错误') {
+                $Script:LastDenyKind = 'credential'
+            } else {
+                $Script:LastDenyKind = 'gateway'
+            }
+            $Script:LastMsga = $msga
+            Write-Log "登录被网关拒绝[$($Script:LastDenyKind)] msga=$msga"
             return $false
         }
     } catch {
+        $Script:LastDenyKind = 'network'
+        $Script:LastMsga = ''
         Write-Log "登录请求异常: $($_.Exception.Message)"
         return $false
     }
-    # 网关已接受: 30ms 后立即确认联网
+    # 网关已接受: 清除失败分类标记
+    $Script:LastDenyKind = $null
+    $Script:LastMsga = ''
+    # 30ms 后立即确认联网
     Start-Sleep -Milliseconds 30
     if ($Quick) {
         # 抢回模式: 未认证时 TCP 不通, 验 TCP 已足够; 省掉 HTTP 确认的约 180ms
@@ -341,6 +411,10 @@ function Refresh-Position {
 Refresh-Position
 
 $consecutiveFails = 0
+$script:fpMissStreak = 0
+$script:credAlerted = $false
+$Script:LastDenyKind = $null
+$Script:LastMsga = ''
 $wasOnline = $null
 $lastAway = $null
 $gwMissStreak = 0
@@ -353,6 +427,7 @@ while ($true) {
         if (Test-ConfigChanged) {
             if (Import-Config) {
                 Write-Log '配置已更新, 热重载生效'
+                $script:credAlerted = $false   # 用户改了配置, 允许重新提示
                 Refresh-Position
                 $nextWifiTry = [datetime]::MinValue
             }
@@ -432,9 +507,22 @@ while ($true) {
             $wasOnline = $true
         } else {
             $consecutiveFails++
-            $backoff = [Math]::Min($Script:BackoffBase * $consecutiveFails, $Script:BackoffMax)
-            Write-Log "连续 $consecutiveFails 次抢回失败(名额可能被占)，退避 ${backoff}s"
-            Start-Sleep -Seconds $backoff
+            if ($Script:LastDenyKind -eq 'credential') {
+                # 账号/密码错误: 弹窗告知用户一次, 之后长退避等待修正(防撞锁号)
+                if (-not $script:credAlerted) {
+                    Write-Log "[!] 账号或密码错误(msga=$($Script:LastMsga)), 自动登录暂停 ${Script:CredBackoffSec}s, 请在设置界面修正后保存"
+                    Show-CredentialAlert $Script:LastMsga
+                    $script:credAlerted = $true
+                } else {
+                    Write-Log "账号或密码错误未修正, 继续等待 (第 $consecutiveFails 次)"
+                }
+                Start-Sleep -Seconds $Script:CredBackoffSec
+            } else {
+                # 网络波动/网关临时拒绝: 原退避策略
+                $backoff = [Math]::Min($Script:BackoffBase * $consecutiveFails, $Script:BackoffMax)
+                Write-Log "连续 $consecutiveFails 次抢回失败[$(if($Script:LastDenyKind){$Script:LastDenyKind}else{'网络'})](名额可能被占)，退避 ${backoff}s"
+                Start-Sleep -Seconds $backoff
+            }
         }
     } catch {
         Write-Log "循环异常: $($_.Exception.Message)"
