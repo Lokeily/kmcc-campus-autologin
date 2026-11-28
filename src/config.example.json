@@ -19,5 +19,6 @@
   "FastRetryGap": 0.3,
   "CredBackoffSec": 300,
   "PortalFingerprint": "DDDDD|0MKKey|drcom|Drcom|Dr\\.COM",
-  "FPMissTolerance": 2
+  "FPMissTolerance": 2,
+  "BootWifiAlwaysConnect": true
 }
