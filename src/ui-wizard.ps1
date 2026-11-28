@@ -217,7 +217,7 @@ function Set-RoundRegion($ctrl, [int]$r) {
 $form = New-Object System.Windows.Forms.Form
 $form.Text = 'KMCC校园网无感连接'
 $form.Width = (S 520)
-$form.Height = (S 770)
+$form.Height = (S 848)
 $form.StartPosition = 'CenterScreen'
 $form.FormBorderStyle = 'None'
 $form.BackColor = $C_BG
@@ -362,7 +362,7 @@ $tbPwd  = New-Field '上网密码' (S 190) $existing['Password'] $true $true
 # ---- 主按钮 ----
 $btnInstall = New-Object System.Windows.Forms.Button
 $btnInstall.Text = '一 键 安 装'
-$campusWrapY = (S 264); $otherY = (S 320); $otherTipY = (S 364)
+$campusWrapY = (S 264); $otherY = (S 396); $otherTipY = (S 442); $chkAlwaysY = (S 314); $chkTipY = (S 344)
 # ---- 校区选择 ----
 $lblCampus = New-Object System.Windows.Forms.Label
 $lblCampus.Text = '校区'
@@ -410,6 +410,30 @@ $lblOtherTip.Font = [System.Drawing.Font]::new($FF_UI, (FS 9), [System.Drawing.F
 $lblOtherTip.UseCompatibleTextRendering = $true
 $form.Controls.Add($lblOtherTip)
 
+# ---- 开机WiFi策略: 让用户明确勾选与不勾选的效果 ----
+$chkAlways = New-Object System.Windows.Forms.CheckBox
+$chkAlways.Text = '开机自动重连校园网（只在学校使用校园网的同学请勾选）'
+$chkAlways.Left = (S 26); $chkAlways.Top = ($chkAlwaysY); $chkAlways.Width = ($W - (S 52)); $chkAlways.Height = (S 28)
+$chkAlways.Checked = $true
+$chkAlways.Font = [System.Drawing.Font]::new($FF_UI, (FS 11), [System.Drawing.FontStyle]::Regular, [System.Drawing.GraphicsUnit]::Pixel)
+$chkAlways.UseCompatibleTextRendering = $true
+$chkAlways.ForeColor = $C_TEXT
+$chkAlways.Cursor = 'Hand'
+$form.Controls.Add($chkAlways)
+
+$lblAlwaysTip = New-Object System.Windows.Forms.Label
+$lblAlwaysTip.Text = '勾选后：每次开机都自动重连校园网并完成认证，稳定不掉线。`n不勾选：开机按关机前连接的网络智能决策——关机前连校园网就自动重连校园网，连个人 WiFi 就保持个人 WiFi（适合宿舍有个人热点 / 路由器的同学）。'
+$lblAlwaysTip.Left = (S 30); $lblAlwaysTip.Top = ($chkTipY); $lblAlwaysTip.Width = ($W - (S 60)); $lblAlwaysTip.Height = (S 46)
+$lblAlwaysTip.ForeColor = $C_DIM
+$lblAlwaysTip.Font = [System.Drawing.Font]::new($FF_UI, (FS 9), [System.Drawing.FontStyle]::Regular, [System.Drawing.GraphicsUnit]::Pixel)
+$lblAlwaysTip.UseCompatibleTextRendering = $true
+$form.Controls.Add($lblAlwaysTip)
+
+# 回显: 已有配置中的开机策略
+if ($existing.ContainsKey('BootWifiAlwaysConnect')) {
+    $chkAlways.Checked = (($existing['BootWifiAlwaysConnect'] -eq 'True') -or ($existing['BootWifiAlwaysConnect'] -eq 'true'))
+}
+
 # 初始回显: 若选中"其他", 同步输入框内容与可见性
 if ($cbCampus.SelectedIndex -eq 2) {
     $tbOther.Text = [string]$existing['PortalUrl']
@@ -422,21 +446,21 @@ $cbCampus.Add_SelectedIndexChanged({
     $tbOther.Visible = $isOther
     $lblOtherTip.Visible = $isOther
     if ($isOther) {
-        $btnInstall.Top  = (S 404)
-        $lblLog.Top      = (S 518)
-        $rtb.Top         = (S 548)
-        $lblVer.Top      = (S 820)
-        $form.Height     = (S 850)
+        $btnInstall.Top  = (S 486)
+        $lblLog.Top      = (S 594)
+        $rtb.Top         = (S 624)
+        $lblVer.Top      = (S 906)
+        $form.Height     = (S 936)
     } else {
-        $btnInstall.Top  = (S 320)
-        $lblLog.Top      = (S 428)
-        $rtb.Top         = (S 458)
-        $lblVer.Top      = (S 740)
-        $form.Height     = (S 770)
+        $btnInstall.Top  = (S 398)
+        $lblLog.Top      = (S 506)
+        $rtb.Top         = (S 536)
+        $lblVer.Top      = (S 818)
+        $form.Height     = (S 848)
     }
 })
 
-$btnInstall.Left = (S 26); $btnInstall.Top = (S 320); $btnInstall.Width = ($W - (S 52)); $btnInstall.Height = (S 48)
+$btnInstall.Left = (S 26); $btnInstall.Top = (S 398); $btnInstall.Width = ($W - (S 52)); $btnInstall.Height = (S 48)
 $btnInstall.FlatStyle = 'Flat'
 $btnInstall.FlatAppearance.BorderSize = 0
 $btnInstall.FlatAppearance.MouseOverBackColor = $C_PRIM_HO
@@ -452,14 +476,14 @@ $form.Controls.Add($btnInstall)
 # ---- 日志区 ----
 $lblLog = New-Object System.Windows.Forms.Label
 $lblLog.Text = '运行日志'
-$lblLog.Left = (S 30); $lblLog.Top = (S 428); $lblLog.Width = (S 280); $lblLog.Height = (S 30); $lblLog.TextAlign = 'MiddleLeft'
+$lblLog.Left = (S 30); $lblLog.Top = (S 506); $lblLog.Width = (S 280); $lblLog.Height = (S 30); $lblLog.TextAlign = 'MiddleLeft'
 $lblLog.Font = [System.Drawing.Font]::new($FF_UI, (FS 10), [System.Drawing.FontStyle]::Regular, [System.Drawing.GraphicsUnit]::Pixel)
 $lblLog.UseCompatibleTextRendering = $true
 $lblLog.ForeColor = $C_MUTED
 $form.Controls.Add($lblLog)
 
 $rtb = New-Object System.Windows.Forms.RichTextBox
-$rtb.Left = (S 26); $rtb.Top = (S 458); $rtb.Width = ($W - (S 52)); $rtb.Height = (S 170)
+$rtb.Left = (S 26); $rtb.Top = (S 536); $rtb.Width = ($W - (S 52)); $rtb.Height = (S 170)
 $rtb.ReadOnly = $true
 $rtb.BackColor = $C_LOG_BG
 $rtb.ForeColor = [System.Drawing.Color]::FromArgb(206, 212, 224)
@@ -472,7 +496,7 @@ Set-RoundRegion $rtb (S 8)
 # ---- 底部 ----
 $lblVer = New-Object System.Windows.Forms.Label
 $lblVer.Text = "$AppVersion  ·  Dr.COM  ·  Win10/11"
-$lblVer.Left = (S 26); $lblVer.Top = (S 740); $lblVer.Width = ($W - (S 52)); $lblVer.Height = (S 22)
+$lblVer.Left = (S 26); $lblVer.Top = (S 818); $lblVer.Width = ($W - (S 52)); $lblVer.Height = (S 22)
 $lblVer.Font = [System.Drawing.Font]::new($FF_UI, (FS 9), [System.Drawing.FontStyle]::Regular, [System.Drawing.GraphicsUnit]::Pixel)
 $lblVer.UseCompatibleTextRendering = $true
 $lblVer.ForeColor = $C_DIM
@@ -586,6 +610,7 @@ $btnInstall.Add_Click({
             Calg           = $ap.Calg
             AccountSuffix  = ''
             CampusWifiSsid = $ssid
+            BootWifiAlwaysConnect = $chkAlways.Checked
             CampusIpRegex  = $ipRegex
             ProbeHosts     = @('223.5.5.5','114.114.114.114','119.29.29.29')
             ProbePort      = 53
