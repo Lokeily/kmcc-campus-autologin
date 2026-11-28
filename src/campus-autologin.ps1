@@ -390,7 +390,7 @@ function Invoke-CampusLogin([switch]$Quick) {
     return $false
 }
 
-Write-Log '=== KMCC杨林校园网无感连接 启动 (热重载/WiFi兜底) ==='
+Write-Log '=== KMCC校园网无感连接 启动 (热重载/WiFi兜底) ==='
 
 if ($ForceLogin) {
     Write-Log '强制登录模式'
