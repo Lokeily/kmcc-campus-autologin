@@ -18,20 +18,30 @@ function Hr { Show ('-' * 56) }
 
 # ================= 自动检测 =================
 function Get-LocalIPv4 {
+    # 优先返回"有 IPv4 网关的网卡"的地址(真实出口), 排除虚拟网卡/未连接(169.254.*)干扰
     $out = @()
+    $gw = @()
     try {
         foreach ($nic in [System.Net.NetworkInformation.NetworkInterface]::GetAllNetworkInterfaces()) {
             if ($nic.OperationalStatus -ne 'Up') { continue }
             if ($nic.NetworkInterfaceType -eq 'Loopback') { continue }
             try {
+                $hasGw = $false
+                foreach ($g in $nic.GetIPProperties().GatewayAddresses) {
+                    if ($g.Address.AddressFamily -eq [System.Net.Sockets.AddressFamily]::InterNetwork -and $g.Address.IPAddressToString -ne '0.0.0.0') { $hasGw = $true; break }
+                }
                 foreach ($ua in $nic.GetIPProperties().UnicastAddresses) {
                     if ($ua.Address.AddressFamily -eq [System.Net.Sockets.AddressFamily]::InterNetwork) {
-                        $out += $ua.Address.IPAddressToString
+                        $ip = $ua.Address.IPAddressToString
+                        if ($ip -match '^169\.254\.') { continue }
+                        $out += $ip
+                        if ($hasGw) { $gw += $ip }
                     }
                 }
             } catch { }
         }
     } catch { }
+    if ($gw.Count -gt 0) { return $gw }
     return $out
 }
 
@@ -59,10 +69,14 @@ function Find-PortalUrl {
                 $loc = [string]$resp.Headers['Location']
                 $resp.Close()
                 if ($loc) {
+                    # 兼容相对路径重定向(如 Location: /0.htm)与绝对地址
                     try {
-                        $lu = [Uri]$loc
+                        $base = [Uri]$u
+                        $lu = New-Object Uri -ArgumentList $base, $loc
                         if ($lu.Host) { return "http://$($lu.Host)/0.htm" }
-                    } catch { }
+                    } catch {
+                        try { $lu2 = [Uri]$loc; if ($lu2.Host) { return "http://$($lu2.Host)/0.htm" } } catch { }
+                    }
                 }
             }
         } catch { }

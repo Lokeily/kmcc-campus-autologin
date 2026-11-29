@@ -25,7 +25,7 @@ public static class DpiAwareHelper {
 [void][System.Reflection.Assembly]::LoadWithPartialName('System.Drawing')
 
 $cfgPath = Join-Path $InstallDir 'config.json'
-$AppVersion = 'v1.1.2'
+$AppVersion = 'v1.1.3'
 
 # ===== 缩放: 按屏幕可用空间自适应(目标占 82% 高), 限制在 0.85~1.25 之间 =====
 $script:DesignW = 520
@@ -74,20 +74,31 @@ $presets = @(
 )
 # ================= 自动检测 =================
 function Get-LocalIPv4 {
+    # 优先返回"有 IPv4 网关的网卡"的地址(真实出口), 排除虚拟网卡/未连接(169.254.*)干扰,
+    # 否则装了 VMware/Hyper-V/WSL 的电脑第一个 IP 可能是虚拟适配器, 推导出错误的校园网段
     $out = @()
+    $gw = @()
     try {
         foreach ($nic in [System.Net.NetworkInformation.NetworkInterface]::GetAllNetworkInterfaces()) {
             if ($nic.OperationalStatus -ne 'Up') { continue }
             if ($nic.NetworkInterfaceType -eq 'Loopback') { continue }
             try {
+                $hasGw = $false
+                foreach ($g in $nic.GetIPProperties().GatewayAddresses) {
+                    if ($g.Address.AddressFamily -eq [System.Net.Sockets.AddressFamily]::InterNetwork -and $g.Address.IPAddressToString -ne '0.0.0.0') { $hasGw = $true; break }
+                }
                 foreach ($ua in $nic.GetIPProperties().UnicastAddresses) {
                     if ($ua.Address.AddressFamily -eq [System.Net.Sockets.AddressFamily]::InterNetwork) {
-                        $out += $ua.Address.IPAddressToString
+                        $ip = $ua.Address.IPAddressToString
+                        if ($ip -match '^169\.254\.') { continue }
+                        $out += $ip
+                        if ($hasGw) { $gw += $ip }
                     }
                 }
             } catch { }
         }
     } catch { }
+    if ($gw.Count -gt 0) { return $gw }
     return $out
 }
 
@@ -115,10 +126,14 @@ function Find-PortalUrl {
                 $loc = [string]$resp.Headers['Location']
                 $resp.Close()
                 if ($loc) {
+                    # 兼容相对路径重定向(如 Location: /0.htm)与绝对地址
                     try {
-                        $lu = [Uri]$loc
+                        $base = [Uri]$u
+                        $lu = New-Object Uri -ArgumentList $base, $loc
                         if ($lu.Host) { return "http://$($lu.Host)/0.htm" }
-                    } catch { }
+                    } catch {
+                        try { $lu2 = [Uri]$loc; if ($lu2.Host) { return "http://$($lu2.Host)/0.htm" } } catch { }
+                    }
                 }
             }
         } catch { }
@@ -470,8 +485,19 @@ $progress.Left = (S 26); $progress.Top = (S 512); $progress.Width = ($W - (S 52)
 $progress.Visible = $false
 $form.Controls.Add($progress)
 
-function Start-Progress { if ($form.IsDisposed) { return }; $script:progress.Visible = $true; $script:btnInstall.Enabled = $false }
-function Stop-Progress  { if ($form.IsDisposed) { return }; $script:progress.Visible = $false; $script:btnInstall.Enabled = $true }
+function Start-Progress {
+    if ($form.IsDisposed) { return }
+    $script:progress.Visible = $true
+    $script:btnInstall.Enabled = $false
+    # 安装期间锁定输入, 防止中途切换校区/改配置造成界面与实际配置不一致
+    foreach ($c in @($tbUser, $tbPwd, $cbCampus, $chkAlways, $tbOther)) { try { $c.Enabled = $false } catch { } }
+}
+function Stop-Progress  {
+    if ($form.IsDisposed) { return }
+    $script:progress.Visible = $false
+    $script:btnInstall.Enabled = $true
+    foreach ($c in @($tbUser, $tbPwd, $cbCampus, $chkAlways, $tbOther)) { try { $c.Enabled = $true } catch { } }
+}
 $btnInstall.FlatStyle = 'Flat'
 $btnInstall.FlatAppearance.BorderSize = 0
 $btnInstall.FlatAppearance.MouseOverBackColor = $C_PRIM_HO
@@ -483,6 +509,8 @@ $btnInstall.UseCompatibleTextRendering = $true
 $btnInstall.Cursor = 'Hand'
 Set-RoundRegion $btnInstall (S 10)
 $form.Controls.Add($btnInstall)
+# 回车键 = 一键安装(填完账号密码直接回车即可), 按钮禁用时 Enter 自动失效
+$form.AcceptButton = $btnInstall
 
 # ---- 日志区 ----
 $lblLog = New-Object System.Windows.Forms.Label
