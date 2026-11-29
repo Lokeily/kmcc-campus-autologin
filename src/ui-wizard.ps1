@@ -25,7 +25,9 @@ public static class DpiAwareHelper {
 [void][System.Reflection.Assembly]::LoadWithPartialName('System.Drawing')
 
 $cfgPath = Join-Path $InstallDir 'config.json'
-$AppVersion = 'v1.1.3'
+$pauseFlagPath = Join-Path $InstallDir 'pause.flag'
+$daemonLogPath = Join-Path $InstallDir 'campus-autologin.log'
+$AppVersion = 'v1.1.4'
 
 # ===== 缩放: 按屏幕可用空间自适应(目标占 82% 高), 限制在 0.85~1.25 之间 =====
 $script:DesignW = 520
@@ -474,6 +476,8 @@ $cbCampus.Add_SelectedIndexChanged({
         $lblVer.Top      = (S 822)
         $form.Height     = (S 852)
     }
+    $btnCheck.Top = $lblLog.Top
+    $btnPause.Top = $lblLog.Top
 })
 
 $btnInstall.Left = (S 26); $btnInstall.Top = (S 454); $btnInstall.Width = ($W - (S 52)); $btnInstall.Height = (S 48)
@@ -490,13 +494,13 @@ function Start-Progress {
     $script:progress.Visible = $true
     $script:btnInstall.Enabled = $false
     # 安装期间锁定输入, 防止中途切换校区/改配置造成界面与实际配置不一致
-    foreach ($c in @($tbUser, $tbPwd, $cbCampus, $chkAlways, $tbOther)) { try { $c.Enabled = $false } catch { } }
+    foreach ($c in @($tbUser, $tbPwd, $cbCampus, $chkAlways, $tbOther, $btnCheck, $btnPause)) { try { $c.Enabled = $false } catch { } }
 }
 function Stop-Progress  {
     if ($form.IsDisposed) { return }
     $script:progress.Visible = $false
     $script:btnInstall.Enabled = $true
-    foreach ($c in @($tbUser, $tbPwd, $cbCampus, $chkAlways, $tbOther)) { try { $c.Enabled = $true } catch { } }
+    foreach ($c in @($tbUser, $tbPwd, $cbCampus, $chkAlways, $tbOther, $btnCheck, $btnPause)) { try { $c.Enabled = $true } catch { } }
 }
 $btnInstall.FlatStyle = 'Flat'
 $btnInstall.FlatAppearance.BorderSize = 0
@@ -515,11 +519,48 @@ $form.AcceptButton = $btnInstall
 # ---- 日志区 ----
 $lblLog = New-Object System.Windows.Forms.Label
 $lblLog.Text = '运行日志'
-$lblLog.Left = (S 30); $lblLog.Top = (S 552); $lblLog.Width = (S 280); $lblLog.Height = (S 30); $lblLog.TextAlign = 'MiddleLeft'
+$lblLog.Left = (S 30); $lblLog.Top = (S 552); $lblLog.Width = (S 100); $lblLog.Height = (S 30); $lblLog.TextAlign = 'MiddleLeft'
 $lblLog.Font = [System.Drawing.Font]::new($FF_UI, (FS 10), [System.Drawing.FontStyle]::Regular, [System.Drawing.GraphicsUnit]::Pixel)
 $lblLog.UseCompatibleTextRendering = $true
 $lblLog.ForeColor = $C_MUTED
 $form.Controls.Add($lblLog)
+
+# ---- 状态/暂停按钮 (与"运行日志"同一行靠右) ----
+$btnCheck = New-Object System.Windows.Forms.Button
+$btnCheck.Text = '检查运行状态'
+$btnCheck.FlatStyle = 'Flat'
+$btnCheck.FlatAppearance.BorderSize = 0
+$btnCheck.BackColor = $C_BG
+$btnCheck.ForeColor = $C_PRIMARY
+$btnCheck.Font = [System.Drawing.Font]::new($FF_UI, (FS 10), [System.Drawing.FontStyle]::Regular, [System.Drawing.GraphicsUnit]::Pixel)
+$btnCheck.UseCompatibleTextRendering = $true
+$btnCheck.Cursor = 'Hand'
+$btnCheck.Size = New-Object System.Drawing.Size -ArgumentList ((S 118), (S 26))
+$btnCheck.Top = $lblLog.Top
+$btnCheck.Left = $W - (S 26) - (S 118) - (S 12) - (S 118)
+$btnCheck.TextAlign = 'MiddleRight'
+$form.Controls.Add($btnCheck)
+
+$btnPause = New-Object System.Windows.Forms.Button
+$btnPause.Text = '暂停自动联网'
+$btnPause.FlatStyle = 'Flat'
+$btnPause.FlatAppearance.BorderSize = 0
+$btnPause.BackColor = $C_BG
+$btnPause.ForeColor = $C_PRIMARY
+$btnPause.Font = [System.Drawing.Font]::new($FF_UI, (FS 10), [System.Drawing.FontStyle]::Regular, [System.Drawing.GraphicsUnit]::Pixel)
+$btnPause.UseCompatibleTextRendering = $true
+$btnPause.Cursor = 'Hand'
+$btnPause.Size = New-Object System.Drawing.Size -ArgumentList ((S 118), (S 26))
+$btnPause.Top = $lblLog.Top
+$btnPause.Left = $W - (S 26) - (S 118)
+$btnPause.TextAlign = 'MiddleRight'
+$form.Controls.Add($btnPause)
+
+# 按当前标志文件刷新暂停按钮文字
+function Update-PauseButton {
+    if ($form.IsDisposed) { return }
+    try { $btnPause.Text = if (Test-Path $pauseFlagPath) { '恢复自动联网' } else { '暂停自动联网' } } catch { }
+}
 
 $rtb = New-Object System.Windows.Forms.RichTextBox
 $rtb.Left = (S 26); $rtb.Top = (S 582); $rtb.Width = ($W - (S 52)); $rtb.Height = (S 170)
@@ -576,6 +617,8 @@ $btnInstall.Add_Click({
     $btnInstall.Text = '安 装 中 ...'
     $btnInstall.BackColor = [System.Drawing.Color]::FromArgb(148, 162, 182)
     Start-Progress
+    # 重新安装 = 明确要求恢复联网, 清掉可能存在的暂停标志
+    Remove-Item $pauseFlagPath -Force -ErrorAction SilentlyContinue
     try {
         $isOther = ($cbCampus.SelectedIndex -eq 2)
         if ($isOther) {
@@ -710,8 +753,23 @@ $btnInstall.Add_Click({
             Log '  掉线后约 0.45 秒自动重连，游戏不断线' 'ok'
             [System.Windows.Forms.MessageBox]::Show("安装完成！`n`n开机自动联网，掉线约 0.45 秒自动重连。`n建议重启一次验证。`n`n小提示：以后如果修改了校园网密码，再次打开本软件，输入新密码后点一键安装即可——安装会自动停掉并替换旧版本，你的其他配置会原样保留。", '完成', 'OK', 'Information') | Out-Null
         } else {
-            Log '⚠ 已安装，但当前未检测到联网' 'warn'
-            Log '  请确认：已连校园网WiFi / 账号密码正确' 'warn'
+            # 精确诊断: 门户可达+公网不通 → 大概率账号/密码/设备数问题; 门户不可达 → 没连校园网
+            $portalOk = $false
+            try {
+                $pu = [Uri]$portal
+                $pt = New-Object System.Net.Sockets.TcpClient
+                $piar = $pt.BeginConnect($pu.Host, $pu.Port, $null, $null)
+                $portalOk = $piar.AsyncWaitHandle.WaitOne(1500) -and $pt.Connected
+                $pt.Close()
+            } catch { }
+            if ($portalOk) {
+                Log '⚠ 已安装，但暂时未能上网' 'warn'
+                Log '  门户可达、公网不通 → 多半是账号或密码不对，或设备数已满' 'warn'
+                Log '  核对账号密码后重新"一键安装"；密码错误时会有弹窗提示' 'warn'
+            } else {
+                Log '⚠ 已安装，但当前未检测到校园网' 'warn'
+                Log '  请先连上校园网 WiFi（或插网线），再打开本软件重新"一键安装"' 'warn'
+            }
         }
     } catch {
         if (-not $form.IsDisposed) { Log "✗ 出错: $($_.Exception.Message)" 'err' }
@@ -725,8 +783,60 @@ $btnInstall.Add_Click({
     }
 })
 
+# ---- 检查运行状态 (读任务状态+守护日志, 无需管理员) ----
+$btnCheck.Add_Click({
+    if ($form.IsDisposed) { return }
+    try {
+        Log '→ 正在检查运行状态 ...'
+        $t = Get-ScheduledTask -TaskName 'CampusAutoLogin' -ErrorAction SilentlyContinue
+        if ($null -eq $t) {
+            Log '· 开机任务: 未安装——填好账号密码点"一键安装"即可' 'warn'
+        } else {
+            Log ("✓ 开机任务存在: State=" + $t.State) 'ok'
+            if ($t.State -eq 'Running') { Log '✓ 守护进程运行中，校园网由它自动看护' 'ok' }
+            else { Log '· 守护进程当前未运行（开机时自动拉起；点"一键安装"可立即启动）' 'warn' }
+        }
+        if (Test-Path $pauseFlagPath) {
+            Log '⚠ 当前处于【暂停】状态：不会自动联网；点"恢复自动联网"结束（12小时后也会自动恢复）' 'warn'
+        }
+        if (Test-Path $daemonLogPath) {
+            Log '--- 守护日志最近 3 行 ---'
+            Get-Content $daemonLogPath -Tail 3 -Encoding UTF8 | ForEach-Object { if ($_) { Log ('  ' + $_) } }
+        } else {
+            Log '· 暂无守护日志（安装后生成）'
+        }
+        Update-PauseButton
+    } catch { Log "✗ 状态检查失败: $($_.Exception.Message)" 'err' }
+})
+
+# ---- 暂停/恢复自动联网 (写标志文件, 无需管理员; 守护进程2秒内响应) ----
+$btnPause.Add_Click({
+    if ($form.IsDisposed) { return }
+    try {
+        if (Test-Path $pauseFlagPath) {
+            Remove-Item $pauseFlagPath -Force -ErrorAction SilentlyContinue
+            Log '✓ 已恢复自动联网：守护进程数秒内回到看护状态' 'ok'
+        } else {
+            if (-not (Test-Path $InstallDir)) { New-Item -ItemType Directory -Path $InstallDir -Force | Out-Null }
+            @{ PausedAt = (Get-Date -Format 'o') } | ConvertTo-Json | Set-Content -Path $pauseFlagPath -Encoding UTF8
+            Log '⏸ 已暂停自动联网：不再登录/抢回，12小时后自动恢复（防忘记）' 'warn'
+            Log '  随时点"恢复自动联网"结束暂停'
+        }
+        Update-PauseButton
+    } catch { Log "✗ 操作失败: $($_.Exception.Message)" 'err' }
+})
+
 Log "欢迎使用 KMCC校园网无感连接 $AppVersion" 'info'
 Log '填好账号密码后点"一键安装"即可'
+
+# ---- 打开即告知当前守护/暂停状态 (纯本地读取, 秒回) ----
+try {
+    $t0 = Get-ScheduledTask -TaskName 'CampusAutoLogin' -ErrorAction SilentlyContinue
+    if ($null -eq $t0) { Log '当前守护: 未安装——填好账号密码点"一键安装"即可' }
+    elseif ($t0.State -eq 'Running') { Log '当前守护: 运行中，校园网正在被自动看护' 'ok' }
+    else { Log '当前守护: 已安装但未运行（开机自动拉起，或点"一键安装"立即启动）' 'warn' }
+    if (Test-Path $pauseFlagPath) { Log '当前状态: 【暂停】中——不会自动联网，点"恢复自动联网"结束' 'warn' }
+} catch { }
 
 try { Add-Content $bootLog '4-before-show' } catch { }
 $form.WindowState = [System.Windows.Forms.FormWindowState]::Normal

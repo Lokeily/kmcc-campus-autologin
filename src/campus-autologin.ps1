@@ -15,6 +15,7 @@ $ProgressPreference    = 'SilentlyContinue'
 
 $Script:LogPath       = Join-Path $PSScriptRoot 'campus-autologin.log'
 $Script:StatePath     = Join-Path $PSScriptRoot 'runtime-state.json'
+$Script:PausePath     = Join-Path $PSScriptRoot 'pause.flag'   # 向导"暂停自动联网"开关文件(用户可写, 最长12小时)
 $Script:LogMaxBytes   = 1048576
 $cfgPath = Join-Path $PSScriptRoot 'config.json'
 $script:cfg = $null
@@ -537,6 +538,8 @@ $bootGraceUntil = (Get-Date).AddSeconds($Script:BootWaitSec)
 $nextWifiLog = [datetime]::MinValue
 $script:lastLoggedSsid = '__init__'
 $script:respectedUserWifi = $false
+$script:paused = $false
+$script:nextPauseCheck = [datetime]::MinValue
 
 while ($true) {
     try {
@@ -549,6 +552,27 @@ while ($true) {
                 $nextWifiTry = [datetime]::MinValue
             }
         }
+
+        # 暂停开关: 向导写入 pause.flag 后不登录不抢回; 12小时自动恢复(防学生忘记恢复导致断网)
+        # 节流: 每2秒查一次标志文件, 不影响在线巡检节奏
+        if ((Get-Date) -ge $script:nextPauseCheck) {
+            $script:nextPauseCheck = (Get-Date).AddSeconds(2)
+            if (Test-Path $Script:PausePath) {
+                $pausedAt = $null
+                try { $pausedAt = [datetime]((Get-Content $Script:PausePath -Raw -Encoding UTF8 | ConvertFrom-Json).PausedAt) } catch { }
+                if ($null -ne $pausedAt -and ((Get-Date) - $pausedAt).TotalHours -lt 12) {
+                    if (-not $script:paused) { Write-Log '[*] 自动联网已暂停(来自向导): 期间不登录不抢回, 12小时后自动恢复'; $script:paused = $true }
+                } else {
+                    Remove-Item $Script:PausePath -Force -ErrorAction SilentlyContinue
+                    if ($script:paused) { Write-Log '[*] 暂停已超过12小时, 自动恢复自动联网'; $script:paused = $false }
+                    else { Write-Log '[*] 检测到过期的暂停标志(超过12小时), 已自动恢复联网'; $script:paused = $false }
+                }
+            } elseif ($script:paused) {
+                $script:paused = $false
+                Write-Log '[*] 自动联网已恢复(来自向导): 数秒内回到看护状态'
+            }
+        }
+        if ($script:paused) { Start-Sleep -Seconds 2; continue }
 
         $inBootGrace = (Get-Date) -lt $bootGraceUntil
 
