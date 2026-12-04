@@ -16,6 +16,7 @@ CORE = [
     'campus-autologin.ps1',
     'setup-wizard.ps1', 'setup-wizard.bat',
     'setup-task.ps1',
+    'uninstall.ps1',
     'elevate.ps1', 'install-admin.bat',
     'reload.ps1', 'reload.bat',
     'check-status.ps1', 'check-status.bat',
