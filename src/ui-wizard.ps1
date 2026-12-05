@@ -207,7 +207,7 @@ $C_BG      = [System.Drawing.Color]::FromArgb(246, 248, 251)
 $C_TEXT    = [System.Drawing.Color]::FromArgb(32, 36, 44)
 $C_MUTED   = [System.Drawing.Color]::FromArgb(110, 118, 134)
 $C_LINE    = [System.Drawing.Color]::FromArgb(214, 220, 230)
-$C_PRIMARY = [System.Drawing.Color]::FromArgb(0, 118, 214)
+$C_PRIMARY = [System.Drawing.Color]::FromArgb(0, 113, 227)
 $C_PRIM_HO = [System.Drawing.Color]::FromArgb(0, 96, 178)
 $C_PRIM_DN = [System.Drawing.Color]::FromArgb(0, 82, 156)
 $C_LOG_BG  = [System.Drawing.Color]::FromArgb(22, 24, 29)
@@ -530,29 +530,30 @@ $form.Controls.Add($btnInstall)
 # 回车键 = 一键安装(填完账号密码直接回车即可), 按钮禁用时 Enter 自动失效
 $form.AcceptButton = $btnInstall
 
-# ---- 状态胶囊行 (守护 / 网络 / 暂停 / 卸载): 每20秒自动刷新, 点击胶囊弹出详情 ----
-$cGreenFg  = [System.Drawing.Color]::FromArgb(22, 120, 70)
-$cGreenBg  = [System.Drawing.Color]::FromArgb(226, 245, 233)
-$cOrangeFg = [System.Drawing.Color]::FromArgb(168, 100, 8)
-$cOrangeBg = [System.Drawing.Color]::FromArgb(255, 243, 219)
-$cRedFg    = [System.Drawing.Color]::FromArgb(190, 55, 55)
-$cRedBg    = [System.Drawing.Color]::FromArgb(255, 233, 233)
-$cGrayFg   = $C_MUTED
-$cGrayBg   = [System.Drawing.Color]::FromArgb(238, 240, 245)
-$cBlueFg   = [System.Drawing.Color]::FromArgb(0, 100, 190)
-$cBlueBg   = [System.Drawing.Color]::FromArgb(232, 240, 254)
+# ---- 状态胶囊行 (守护 / 网络 / 暂停 / 卸载): Apple 风格极简胶囊, 每20秒自动刷新, 点击弹出详情 ----
+$cGreenFg  = [System.Drawing.Color]::FromArgb(24, 128, 76)
+$cGreenBg  = [System.Drawing.Color]::FromArgb(232, 246, 238)
+$cOrangeFg = [System.Drawing.Color]::FromArgb(158, 96, 8)
+$cOrangeBg = [System.Drawing.Color]::FromArgb(255, 244, 224)
+$cRedFg    = [System.Drawing.Color]::FromArgb(196, 62, 48)
+$cRedBg    = [System.Drawing.Color]::FromArgb(255, 236, 233)
+$cGrayFg   = [System.Drawing.Color]::FromArgb(110, 110, 115)
+$cGrayBg   = [System.Drawing.Color]::FromArgb(240, 240, 244)
+$cBlueFg   = [System.Drawing.Color]::FromArgb(0, 113, 227)
+$cBlueBg   = [System.Drawing.Color]::FromArgb(230, 240, 253)
 
-function New-Chip([string]$text, [System.Drawing.Color]$fg, [System.Drawing.Color]$bg, [switch]$Outline) {
+function New-Chip([string]$text, [System.Drawing.Color]$fg, [System.Drawing.Color]$bg) {
     $c = New-Object System.Windows.Forms.Button
     $c.Text = $text
     $c.FlatStyle = 'Flat'
-    $c.FlatAppearance.BorderSize = $(if ($Outline) { 1 } else { 0 })
-    if ($Outline) { $c.FlatAppearance.BorderColor = $fg }
+    $c.FlatAppearance.BorderSize = 0
+    $c.FlatAppearance.MouseOverBackColor = $bg   # 悬停不变色, 安静优雅
     $c.BackColor = $bg
     $c.ForeColor = $fg
-    $c.Font = [System.Drawing.Font]::new($FF_UI, (FS 10), $(if ($Outline) { [System.Drawing.FontStyle]::Bold } else { [System.Drawing.FontStyle]::Regular }), [System.Drawing.GraphicsUnit]::Pixel)
+    $c.Font = [System.Drawing.Font]::new($FF_UI, (FS 10), [System.Drawing.FontStyle]::Regular, [System.Drawing.GraphicsUnit]::Pixel)
     $c.UseCompatibleTextRendering = $true
     $c.AutoSize = $true
+    $c.Padding = New-Object System.Windows.Forms.Padding -ArgumentList ((S 11), 0, (S 11), 0)
     $c.Cursor = 'Hand'
     $c.Top = (S 528)
     $form.Controls.Add($c)
@@ -562,7 +563,7 @@ function New-Chip([string]$text, [System.Drawing.Color]$fg, [System.Drawing.Colo
 $chipDaemon = New-Chip '守护 未安装' $cGrayFg $cGrayBg
 $chipNet    = New-Chip '网络 未知' $cGrayFg $cGrayBg
 $btnPause   = New-Chip '暂停联网' $cBlueFg $cBlueBg
-$btnUninstall = New-Chip '一键卸载' $cRedFg ([System.Drawing.Color]::White) -Outline
+$btnUninstall = New-Chip '一键卸载' $cRedFg $cRedBg
 
 # 心跳判活: runtime-state.json 由守护每 60 秒写一次, 7 分钟内有更新 = 守护活着 (免管理员, 绝对可靠)
 function Test-DaemonAlive {
