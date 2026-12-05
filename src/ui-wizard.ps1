@@ -9,6 +9,11 @@ param([string]$InstallDir = (Join-Path $env:LOCALAPPDATA 'CampusAutoLogin'))
 $ErrorActionPreference = 'Stop'
 $bootLog = Join-Path $env:TEMP 'campus_ui_boot.txt'
 try { "[$(Get-Date -Format 'HH:mm:ss')] 1-boot" | Set-Content $bootLog -Encoding UTF8 } catch { }
+# 加载期崩溃陷阱: 任何致命错误都写入 boot 日志(行号+信息), 便于远程排障
+trap {
+    try { Add-Content -Path $bootLog -Value ('LOAD-ERROR line ' + $_.InvocationInfo.ScriptLineNumber + ': ' + $_.Exception.Message) } catch { }
+    break
+}
 
 # ===== DPI 感知(必须在加载 WinForms 前调用, 否则高缩放屏幕位图拉伸会模糊) =====
 try {
@@ -472,11 +477,11 @@ $cbCampus.Add_SelectedIndexChanged({
         $lblVer.Top     = (S 822)
         $form.Height    = (S 852)
     }
-    # 胶囊行与日志框之间保留空隙: 胶囊 AutoSize 高度约 34px, 日志框下移留白, 避免融入日志框
-    $rowY = (S 528); if ($isOther) { $rowY = (S 612) }
-    foreach ($c in @($chipDaemon, $chipNet, $btnPause, $btnUninstall)) { try { $c.Top = $rowY } catch { } }
-    $rtbTop = (S 590); if ($isOther) { $rtbTop = (S 674) }
-    try { $rtb.Top = $rtbTop; $rtb.Height = (S 160) } catch { }
+    # 胶囊容器与日志框之间保留空隙, 避免融入日志框
+    $pY = (S 524); if ($isOther) { $pY = (S 608) }
+    try { $chipPanel.Top = $pY } catch { }
+    $rtbTop = (S 620); if ($isOther) { $rtbTop = (S 704) }
+    try { $rtb.Top = $rtbTop; $rtb.Height = (S 150) } catch { }
 })
 
 $btnInstall.Left = (S 26); $btnInstall.Top = (S 454); $btnInstall.Width = ($W - (S 52)); $btnInstall.Height = (S 48)
@@ -542,7 +547,15 @@ $cGrayBg   = [System.Drawing.Color]::FromArgb(240, 240, 244)
 $cBlueFg   = [System.Drawing.Color]::FromArgb(0, 113, 227)
 $cBlueBg   = [System.Drawing.Color]::FromArgb(230, 240, 253)
 
-function New-Chip([string]$text, [System.Drawing.Color]$fg, [System.Drawing.Color]$bg) {
+# 胶囊容器: 浅灰圆角大框, 整体居中于窗口, 2×2 网格固定尺寸(确定性布局, 无 AutoSize 竞态)
+$chipPanel = New-Object System.Windows.Forms.Panel
+$chipPanel.BackColor = [System.Drawing.Color]::FromArgb(243, 243, 246)
+$chipPanel.Left = (S 26); $chipPanel.Top = (S 524)
+$chipPanel.Width = (S 334); $chipPanel.Height = (S 86)
+$form.Controls.Add($chipPanel)
+try { Set-RoundRegion $chipPanel (S 16) } catch { }
+
+function New-Chip([string]$text, [System.Drawing.Color]$fg, [System.Drawing.Color]$bg, [int]$ix) {
     $c = New-Object System.Windows.Forms.Button
     $c.Text = $text
     $c.FlatStyle = 'Flat'
@@ -552,18 +565,22 @@ function New-Chip([string]$text, [System.Drawing.Color]$fg, [System.Drawing.Colo
     $c.ForeColor = $fg
     $c.Font = [System.Drawing.Font]::new($FF_UI, (FS 10), [System.Drawing.FontStyle]::Regular, [System.Drawing.GraphicsUnit]::Pixel)
     $c.UseCompatibleTextRendering = $true
-    $c.AutoSize = $true
-    $c.Padding = New-Object System.Windows.Forms.Padding -ArgumentList ((S 11), 0, (S 11), 0)
+    $c.TextAlign = 'MiddleCenter'
+    $c.Size = New-Object System.Drawing.Size -ArgumentList ((S 150), (S 30))
     $c.Cursor = 'Hand'
-    $c.Top = (S 528)
-    $form.Controls.Add($c)
+    # 2×2 网格坐标在创建时写死(尺寸固定, 无时序依赖)
+    $col = $ix % 2; $row = [Math]::Floor($ix / 2)
+    $c.Left = $(if ($col -eq 0) { (S 12) } else { (S 172) })
+    $c.Top = $(if ($row -eq 0) { (S 8) } else { (S 48) })
+    $chipPanel.Controls.Add($c)
     Set-RoundRegion $c ([int]($c.Height / 2))
     return $c
 }
-$chipDaemon = New-Chip '守护 未安装' $cGrayFg $cGrayBg
-$chipNet    = New-Chip '网络 未知' $cGrayFg $cGrayBg
-$btnPause   = New-Chip '暂停联网' $cBlueFg $cBlueBg
-$btnUninstall = New-Chip '一键卸载' $cRedFg $cRedBg
+$chipDaemon = New-Chip '守护 未安装' $cGrayFg $cGrayBg 0
+$chipNet    = New-Chip '网络 未知' $cGrayFg $cGrayBg 1
+$btnPause   = New-Chip '暂停联网' $cBlueFg $cBlueBg 2
+$btnUninstall = New-Chip '一键卸载' $cRedFg $cRedBg 3
+# 胶囊容器布局由 Show 后的 Update-Chips → Reposition-Chips 完成(函数定义在下方, 此处不可提前调用)
 
 # 心跳判活: runtime-state.json 由守护每 60 秒写一次, 7 分钟内有更新 = 守护活着 (免管理员, 绝对可靠)
 function Test-DaemonAlive {
@@ -642,12 +659,13 @@ function Set-Chip([System.Windows.Forms.Button]$c, [string]$text, [System.Drawin
     Set-RoundRegion $c ([int]($c.Height / 2))
 }
 
+# 容器整体居中; 胶囊坐标在创建时已写死, 此处仅需保证容器位置
 function Reposition-Chips {
     if ($form.IsDisposed) { return }
-    $btnUninstall.Left = $W - (S 26) - $btnUninstall.Width
-    $btnPause.Left = $btnUninstall.Left - (S 12) - $btnPause.Width
-    $chipNet.Left = $btnPause.Left - (S 12) - $chipNet.Width
-    $chipDaemon.Left = $chipNet.Left - (S 12) - $chipDaemon.Width
+    try {
+        $chipPanel.Left = [int](($form.ClientSize.Width - $chipPanel.Width) / 2)
+        Set-RoundRegion $chipPanel (S 16)
+    } catch { }
 }
 
 # 静默刷新两颗状态胶囊 (不写日志; 安装进行中跳过, 避免探测卡 UI)
@@ -684,7 +702,7 @@ function Update-PauseButton {
 }
 
 $rtb = New-Object System.Windows.Forms.RichTextBox
-$rtb.Left = (S 26); $rtb.Top = (S 590); $rtb.Width = ($W - (S 52)); $rtb.Height = (S 160)
+$rtb.Left = (S 26); $rtb.Top = (S 620); $rtb.Width = ($W - (S 52)); $rtb.Height = (S 150)
 $rtb.ReadOnly = $true
 $rtb.BackColor = $C_LOG_BG
 $rtb.ForeColor = [System.Drawing.Color]::FromArgb(206, 212, 224)
@@ -909,9 +927,7 @@ $btnInstall.Add_Click({
     } finally {
         if (-not $form.IsDisposed) {
             Stop-Progress
-            $btnInstall.Enabled = $true
-            $btnInstall.Text = '一 键 安 装'
-            $btnInstall.BackColor = $C_PRIMARY
+            Update-Chips   # 安装结束后立即刷新状态胶囊, 不等 20 秒定时器
         }
     }
 })
@@ -927,7 +943,13 @@ $chipDaemon.Add_Click({
               elseif ($d.TaskKnown) { '已注册但未活动 — 守护进程可能被手动关闭, 点"一键安装"重新启动' }
               else { '未安装 — 填好账号密码点"一键安装"即可' }
         $lines = @('● 运行状态: ' + $st)
-        $lines += '● 开机任务: ' + $(if ($d.TaskKnown) { '已注册' + $(if ($d.TaskState) { ' (状态: ' + $d.TaskState + ')' }) } else { '未注册' })
+        # 守护活着/暂停中 = 任务链路必然存在; 只有守护不活动且查询确认无任务才报未注册
+        # (计划任务查询在非管理员/受限环境下有盲区, 查询失败不能当作未注册的证据)
+        $taskTxt = if ($d.TaskKnown) { '已注册' + $(if ($d.TaskState) { ' (状态: ' + $d.TaskState + ')' }) }
+                   elseif ($d.Alive) { '已注册 ✓ (守护运行中)' }
+                   elseif ($d.Paused) { '已注册 (守护已暂停)' }
+                   else { '未注册' }
+        $lines += '● 开机任务: ' + $taskTxt
         if ($d.LastRun) { $lines += '● 上次运行: ' + $d.LastRun + '   结果码: ' + $d.LastResult + ' ' + $d.LastTag }
         $tail = Get-Content (Join-Path $InstallDir 'campus-autologin.log') -Tail 5 -Encoding UTF8 -ErrorAction SilentlyContinue
         if ($tail) { $lines += ''; $lines += '—— 守护日志最近 5 行 ——'; $lines += @($tail) }
@@ -1017,7 +1039,10 @@ $btnUninstall.Add_Click({
     } catch {
         if (-not $form.IsDisposed) { Log "✗ 卸载出错: $($_.Exception.Message)" 'err' }
     } finally {
-        if (-not $form.IsDisposed) { Stop-Progress }
+        if (-not $form.IsDisposed) {
+            Stop-Progress
+            Update-Chips   # 卸载结束后立即刷新状态胶囊
+        }
     }
 })
 
@@ -1038,6 +1063,12 @@ $script:chipTimer.Interval = 20000
 $script:chipTimer.Add_Tick({ Update-Chips })
 $script:chipTimer.Start()
 while ($form.Visible) {
-    [System.Windows.Forms.Application]::DoEvents()
-    Start-Sleep -Milliseconds 40
+    try {
+        [System.Windows.Forms.Application]::DoEvents()
+        Start-Sleep -Milliseconds 40
+    } catch {
+        try { Add-Content $bootLog ('loop-error: ' + $_.Exception.GetType().Name + ' ' + $_.Exception.Message) } catch { }
+        break
+    }
 }
+try { Add-Content $bootLog ('main-exit disposed=' + $form.IsDisposed + ' visible=' + $form.Visible) } catch { }
