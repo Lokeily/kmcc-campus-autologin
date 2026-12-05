@@ -15,6 +15,7 @@ $ProgressPreference    = 'SilentlyContinue'
 
 $Script:LogPath       = Join-Path $PSScriptRoot 'campus-autologin.log'
 $Script:StatePath     = Join-Path $PSScriptRoot 'runtime-state.json'
+$Script:PausePath     = Join-Path $PSScriptRoot 'pause.flag'   # 向导"暂停自动联网"开关文件(用户可写, 最长12小时)
 $Script:LogMaxBytes   = 1048576
 $cfgPath = Join-Path $PSScriptRoot 'config.json'
 $script:cfg = $null
@@ -65,60 +66,67 @@ function Import-Config {
         $script:cfgStamp = $stamp    # 避免每轮重复告警
         return $false
     }
-    # 字段解析整体包裹: 任何字段类型转换失败(如手改配置)都回退到原配置, 避免半套新半套旧
+    # 字段解析整体包裹: 先全部解析到临时表, 全部成功才原子提交。
+    # 直接逐个赋值的话, 中途类型异常(如手改配置)会把半套新配置留在变量里造成新旧混用
     $prevCfg = $script:cfg; $prevStamp = $script:cfgStamp
     try {
         $script:cfg = $parsed
-        $script:cfgStamp = $stamp
 
-        $Script:PortalUrl     = [string](Get-Cfg 'PortalUrl' 'http://172.26.3.3/0.htm')
-        $Script:Username      = [string](Get-Cfg 'Account' '')
-        $Script:AccountSuffix = [string](Get-Cfg 'AccountSuffix' '')   # 个别学校账号需后缀(如 ,0)
-        $Script:Password      = [string](Get-Cfg 'Password' '')
-        $Script:PasswordMode  = ([string](Get-Cfg 'PasswordMode' 'md5')).ToLowerInvariant()
-        $Script:AuthPid       = [string](Get-Cfg 'AuthPid' '2')
-        $Script:Calg          = [string](Get-Cfg 'Calg' '12345678')
+        $new = [ordered]@{}
+        $new.PortalUrl      = [string](Get-Cfg 'PortalUrl' 'http://172.26.3.3/0.htm')
+        $new.Username       = [string](Get-Cfg 'Account' '')
+        $new.AccountSuffix  = [string](Get-Cfg 'AccountSuffix' '')   # 个别学校账号需后缀(如 ,0)
+        $new.Password       = [string](Get-Cfg 'Password' '')
+        $new.PasswordMode   = ([string](Get-Cfg 'PasswordMode' 'md5')).ToLowerInvariant()
+        $new.AuthPid        = [string](Get-Cfg 'AuthPid' '2')
+        $new.Calg           = [string](Get-Cfg 'Calg' '12345678')
 
-        $Script:CampusIpRegex = [string](Get-Cfg 'CampusIpRegex' '')
-        $Script:CampusWifiSsid = [string](Get-Cfg 'CampusWifiSsid' '')  # 开机WiFi兜底重连用
+        $new.CampusIpRegex  = [string](Get-Cfg 'CampusIpRegex' '')
+        $new.CampusWifiSsid = [string](Get-Cfg 'CampusWifiSsid' '')  # 开机WiFi兜底重连用
         $hostsCfg = Get-Cfg 'ProbeHosts' $null
         if ($hostsCfg -is [array] -and $hostsCfg.Count -gt 0) {
-            $Script:ProbeHosts = @($hostsCfg | ForEach-Object { [string]$_ } | Where-Object { $_ })
+            $new.ProbeHosts = @($hostsCfg | ForEach-Object { [string]$_ } | Where-Object { $_ })
         } else {
             $legacy = [string](Get-Cfg 'ProbeHost' '223.5.5.5')
-            $Script:ProbeHosts = @($legacy, '119.29.29.29', '114.114.114.114') | Select-Object -Unique
+            $new.ProbeHosts = @($legacy, '119.29.29.29', '114.114.114.114') | Select-Object -Unique
         }
-        $Script:ProbePort     = [int](Get-Cfg 'ProbePort' 53)
-        $Script:ProbeTimeoutMs= [int](Get-Cfg 'ProbeTimeoutMs' 500)
+        $new.ProbePort      = [int](Get-Cfg 'ProbePort' 53)
+        $new.ProbeTimeoutMs = [int](Get-Cfg 'ProbeTimeoutMs' 500)
 
-        $Script:LoginR1   = [string](Get-Cfg 'R1' '0')
-        $Script:LoginR2   = [string](Get-Cfg 'R2' '1')
-        $Script:LoginPara = [string](Get-Cfg 'Para' '00')
-        $Script:LoginMK   = [string](Get-Cfg 'MKKey' '123456')
+        $new.LoginR1        = [string](Get-Cfg 'R1' '0')
+        $new.LoginR2        = [string](Get-Cfg 'R2' '1')
+        $new.LoginPara      = [string](Get-Cfg 'Para' '00')
+        $new.LoginMK        = [string](Get-Cfg 'MKKey' '123456')
 
-        $Script:OnlineCheckSec= [double](Get-Cfg 'OnlineCheckSec' 0.2)
-        $Script:PosRefreshSec = [int](Get-Cfg 'PosRefreshSec' 60)
-        $Script:AwaySleepSec  = [int](Get-Cfg 'AwaySleepSec' 300)
-        $Script:BootWaitSec   = [int](Get-Cfg 'BootWaitSec' 120)
-        $Script:MaxFastRetry  = [int](Get-Cfg 'MaxFastRetry' 8)
-        $Script:FastRetryGap  = [double](Get-Cfg 'FastRetryGap' 0.5)
-        $Script:BackoffBase   = [int](Get-Cfg 'BackoffBase' 10)
-        $Script:CredBackoffSec = [int](Get-Cfg 'CredBackoffSec' 300)  # 账号/密码错误时暂停秒数(防连续失败触发网关锁号)
-        $Script:BootWifiAlways = ((Get-Cfg 'BootWifiAlwaysConnect' $true) -in @($true, 'True', 'true', '1'))  # 开机是否总是重连校园WiFi(true=焊死, false=智能决策)
-        $Script:BackoffMax    = [int](Get-Cfg 'BackoffMax' 60)
+        $new.OnlineCheckSec = [double](Get-Cfg 'OnlineCheckSec' 0.2)
+        $new.PosRefreshSec  = [int](Get-Cfg 'PosRefreshSec' 60)
+        $new.AwaySleepSec   = [int](Get-Cfg 'AwaySleepSec' 300)
+        $new.BootWaitSec    = [int](Get-Cfg 'BootWaitSec' 120)
+        $new.MaxFastRetry   = [int](Get-Cfg 'MaxFastRetry' 8)
+        $new.FastRetryGap   = [double](Get-Cfg 'FastRetryGap' 0.5)
+        $new.BackoffBase    = [int](Get-Cfg 'BackoffBase' 10)
+        $new.CredBackoffSec = [int](Get-Cfg 'CredBackoffSec' 300)  # 账号/密码错误时暂停秒数(防连续失败触发网关锁号)
+        $new.BootWifiAlways = ((Get-Cfg 'BootWifiAlwaysConnect' $true) -in @($true, 'True', 'true', '1'))  # 开机是否总是重连校园WiFi(true=焊死, false=智能决策)
+        $new.BackoffMax     = [int](Get-Cfg 'BackoffMax' 60)
 
-        # 门户内容指纹与离校容忍度(修复: 此前未从配置加载, 指纹校验实际未生效)
-        $Script:PortalFingerprint = [string](Get-Cfg 'PortalFingerprint' 'DDDDD|0MKKey|drcom|Drcom|Dr\.COM')
-        $Script:FPMissTolerance   = [int](Get-Cfg 'FPMissTolerance' 2)
-        if ($Script:FPMissTolerance -lt 1) { $Script:FPMissTolerance = 1 }
+        # 门户内容指纹与离校容忍度
+        $new.PortalFingerprint = [string](Get-Cfg 'PortalFingerprint' 'DDDDD|0MKKey|drcom|Drcom|Dr\.COM')
+        $new.FPMissTolerance   = [int](Get-Cfg 'FPMissTolerance' 2)
+        if ($new.FPMissTolerance -lt 1) { $new.FPMissTolerance = 1 }
 
-        $Script:PortalHost = '172.26.3.3'
-        $Script:PortalPort = 80
+        $new.PortalHost = '172.26.3.3'
+        $new.PortalPort = 80
         try {
-            $u = [Uri]$Script:PortalUrl
-            if ($u.Host) { $Script:PortalHost = $u.Host }
-            if (-not $u.IsDefaultPort -and $u.Port -gt 0) { $Script:PortalPort = $u.Port }
+            $u = [Uri]$new.PortalUrl
+            if ($u.Host) { $new.PortalHost = $u.Host }
+            if (-not $u.IsDefaultPort -and $u.Port -gt 0) { $new.PortalPort = $u.Port }
         } catch { }
+
+        # 全部字段解析成功, 原子提交到运行变量
+        foreach ($p in $new.GetEnumerator()) {
+            Set-Variable -Scope Script -Name $p.Key -Value $p.Value -Force
+        }
+        $script:cfgStamp = $stamp
     } catch {
         $script:cfg = $prevCfg; $script:cfgStamp = $prevStamp
         Write-Log "[X] 配置字段类型异常($($_.Exception.Message)), 继续使用原配置"
@@ -206,7 +214,11 @@ function Get-LocalIPv4 {
 function Show-CredentialAlert([string]$msga) {
     # msga 经 base64 传递给弹窗进程, 避免任何引号转义问题
     $b64msg = [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes([string]$msga))
-    $b64txt = [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes("账号或密码错误，网关已拒绝认证。`n`n自动登录已暂停，避免账号被网关锁定。`n请打开设置界面核对账号密码并保存，保存后程序会自动用新配置重试。"))
+    if ([string]$msga -eq '未配置账号') {
+        $b64txt = [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes("尚未配置上网账号，无法自动认证。`n`n请打开安装向导，填好账号密码后重新一键安装。"))
+    } else {
+        $b64txt = [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes("账号或密码错误，网关已拒绝认证。`n`n自动登录已暂停，避免账号被网关锁定。`n请重新打开本软件，核对账号密码后重新一键安装，安装后程序会自动用新配置重试。"))
+    }
     $b64ttl = [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes('KMCC 登录失败'))
     $inner  = 'Add-Type -AssemblyName System.Windows.Forms; $m=[Text.Encoding]::UTF8.GetString([Convert]::FromBase64String(@B64@)); $t=[Text.Encoding]::UTF8.GetString([Convert]::FromBase64String(@TXT@)); [void][System.Windows.Forms.MessageBox]::Show($t+"`n`n网关提示: "+$m, [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String(@TTL@)),0,48)'
     $cmd    = $inner.Replace('@B64@', "'$b64msg'").Replace('@TXT@', "'$b64txt'").Replace('@TTL@', "'$b64ttl'")
@@ -524,8 +536,9 @@ $gwMissStreak = 0
 $nextWifiTry = [datetime]::MinValue
 $bootGraceUntil = (Get-Date).AddSeconds($Script:BootWaitSec)
 $nextWifiLog = [datetime]::MinValue
-$script:lastLoggedSsid = '__init__'
 $script:respectedUserWifi = $false
+$script:paused = $false
+$script:nextPauseCheck = [datetime]::MinValue
 
 while ($true) {
     try {
@@ -539,21 +552,42 @@ while ($true) {
             }
         }
 
+        # WiFi 状态持久化 + 存活心跳: 每 60 秒写一次 runtime-state.json
+        # (向导用"状态文件更新时间"判断守护是否活着, 无需管理员权限)
+        if ((Get-Date) -ge $nextWifiLog) {
+            $cur = Get-CurrentWifiSsid
+            Save-RuntimeState $cur
+            $nextWifiLog = (Get-Date).AddSeconds(60)
+        }
+
+        # 暂停开关: 向导写入 pause.flag 后不登录不抢回; 12小时自动恢复(防学生忘记恢复导致断网)
+        # 节流: 每2秒查一次标志文件, 不影响在线巡检节奏
+        if ((Get-Date) -ge $script:nextPauseCheck) {
+            $script:nextPauseCheck = (Get-Date).AddSeconds(2)
+            if (Test-Path $Script:PausePath) {
+                $pausedAt = $null
+                try { $pausedAt = [datetime]((Get-Content $Script:PausePath -Raw -Encoding UTF8 | ConvertFrom-Json).PausedAt) } catch { }
+                if ($null -ne $pausedAt -and ((Get-Date) - $pausedAt).TotalHours -lt 12) {
+                    if (-not $script:paused) { Write-Log '[*] 自动联网已暂停(来自向导): 期间不登录不抢回, 12小时后自动恢复'; $script:paused = $true }
+                } else {
+                    Remove-Item $Script:PausePath -Force -ErrorAction SilentlyContinue
+                    if ($script:paused) { Write-Log '[*] 暂停已超过12小时, 自动恢复自动联网'; $script:paused = $false }
+                    else { Write-Log '[*] 检测到过期的暂停标志(超过12小时), 已自动恢复联网'; $script:paused = $false }
+                }
+            } elseif ($script:paused) {
+                $script:paused = $false
+                Write-Log '[*] 自动联网已恢复(来自向导): 数秒内回到看护状态'
+            }
+        }
+        if ($script:paused) { Start-Sleep -Seconds 2; continue }
+
         $inBootGrace = (Get-Date) -lt $bootGraceUntil
 
         # 位置刷新：开机宽限期内每轮都刷新(网卡可能正在连)；平时按缓存间隔或网关连续不通时刷新
         $needRefresh = $inBootGrace -or ((Get-Date) - $posCheckedAt).TotalSeconds -ge $Script:PosRefreshSec -or $gwMissStreak -ge 3
         if ($needRefresh) { Refresh-Position; $gwMissStreak = 0 }
 
-        # WiFi 状态持久化: 每 60s 检查当前 SSID, 变化才写盘(供下次开机决策)
-        if ((Get-Date) -ge $nextWifiLog) {
-            $cur = Get-CurrentWifiSsid
-            if ($cur -ne $script:lastLoggedSsid) {
-                $script:lastLoggedSsid = $cur
-                Save-RuntimeState $cur
-            }
-            $nextWifiLog = (Get-Date).AddSeconds(60)
-        }
+
 
         if ($lastAway -ne (-not $onCampus)) {
             if ($onCampus) { Write-Log '>> 检测到校园网: 秒级抢占模式' }
@@ -659,6 +693,8 @@ while ($true) {
         }
     } catch {
         Write-Log "循环异常: $($_.Exception.Message)"
+        # 异常退避: 防止持续异常导致每秒数百次空转刷日志(长时间运行稳定性)
+        Start-Sleep -Seconds 2
     }
 }
 
