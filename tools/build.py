@@ -16,6 +16,7 @@ CORE = [
     'campus-autologin.ps1',
     'setup-wizard.ps1', 'setup-wizard.bat',
     'setup-task.ps1',
+    'uninstall.ps1',
     'elevate.ps1', 'install-admin.bat',
     'reload.ps1', 'reload.bat',
     'check-status.ps1', 'check-status.bat',
@@ -138,9 +139,24 @@ try {
     Add-Content $log ("started ui PID=" + $proc.Id + " args=" + $psi.Arguments)
 } catch {
     Add-Content $log ("START FAILED: " + $_.Exception.Message)
+    try {
+        Add-Type -AssemblyName System.Windows.Forms
+        [System.Windows.Forms.MessageBox]::Show("The software launcher failed to start, please take a screenshot of this window and report it to the developer.`n`nDetails: " + $_.Exception.Message, 'KMCC Launcher Error', 'OK', 'Error') | Out-Null
+    } catch { }
 }
 """
 open(os.path.join(TMP, 'run.ps1'), 'wb').write(b'\xef\xbb\xbf' + run_ps1.replace('\n', '\r\n').encode('utf-8'))
+
+# wscript 隐藏垫片: IExpress 直接拉起 powershell 会闪现控制台黑框,
+# 改由 wscript(GUI 宿主, 无控制台)以隐藏窗口同步拉起 run.ps1 —— 点开就进软件
+invis_vbs = (
+    'Set sh = CreateObject("WScript.Shell")\r\n'
+    'Set fso = CreateObject("Scripting.FileSystemObject")\r\n'
+    'dir = fso.GetParentFolderName(WScript.ScriptFullName)\r\n'
+    'cmd = "powershell.exe -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File """ & dir & "\\run.ps1"""\r\n'
+    'sh.Run cmd, 0, True\r\n'
+)
+open(os.path.join(TMP, 'invis.vbs'), 'wb').write(invis_vbs.encode('ascii'))
 
 sed = '''[Version]
 Class=IEXPRESS
@@ -170,28 +186,34 @@ DisplayLicense=
 FinishMessage=
 TargetName=''' + os.path.join(TMP, 'campus_gui.exe') + '''
 FriendlyName=KMCC校园网无感连接
-AppLaunched=powershell.exe -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File run.ps1
+AppLaunched=wscript.exe invis.vbs
 PostInstallCmd=<None>
 AdminQuietInstCmd=
 UserQuietInstCmd=
 FILE0="payload.dat"
 FILE1="run.ps1"
+FILE2="invis.vbs"
 [SourceFiles]
 SourceFiles0=''' + TMP + '\\' + '''
 [SourceFiles0]
 %FILE0%=
 %FILE1%=
+%FILE2%=
 '''
 open(os.path.join(TMP, 'gui.sed'), 'w', encoding='utf-8').write(sed)
 
-subprocess.run(['C:\\Windows\\System32\\iexpress.exe', '/N', '/Q', os.path.join(TMP, 'gui.sed')], check=False)
-time.sleep(3)
+# 防坑: 先删旧 exe, 否则 iexpress 失败时会静默复制上一次的旧包(发布旧版本!)
 exe_tmp = os.path.join(TMP, 'campus_gui.exe')
 if os.path.exists(exe_tmp):
+    os.remove(exe_tmp)
+build_start = time.time()
+subprocess.run(['C:\\Windows\\System32\\iexpress.exe', '/N', '/Q', os.path.join(TMP, 'gui.sed')], check=False)
+time.sleep(3)
+if os.path.exists(exe_tmp) and os.path.getmtime(exe_tmp) >= build_start - 5:
     shutil.copy2(exe_tmp, os.path.join(OUT, u'KMCC校园网无感连接-安装版.exe'))
     print('EXE OK:', os.path.getsize(exe_tmp))
 else:
-    print('EXE FAILED (需要 Windows 自带的 iexpress.exe)')
+    print('EXE FAILED: iexpress 未生成新包(需要 Windows 自带 iexpress.exe), 请勿发布旧 dist!')
 
 print('BAT OK:', os.path.getsize(bat_path))
 print('ZIP OK:', os.path.getsize(zip_path))
