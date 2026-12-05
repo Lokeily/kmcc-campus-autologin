@@ -27,7 +27,7 @@ public static class DpiAwareHelper {
 $cfgPath = Join-Path $InstallDir 'config.json'
 $pauseFlagPath = Join-Path $InstallDir 'pause.flag'
 $daemonLogPath = Join-Path $InstallDir 'campus-autologin.log'
-$AppVersion = 'v1.2.0'
+$AppVersion = 'v1.1.5'
 
 # ===== 缩放: 按屏幕可用空间自适应(目标占 82% 高), 限制在 0.85~1.25 之间 =====
 $script:DesignW = 520
@@ -792,6 +792,13 @@ $btnCheck.Add_Click({
             Log ("✓ 开机任务存在: State=" + $t.State) 'ok'
             if ($t.State -eq 'Running') { Log '✓ 守护进程运行中，校园网由它自动看护' 'ok' }
             else { Log '· 守护进程当前未运行（开机时自动拉起；点"一键安装"可立即启动）' 'warn' }
+            try {
+                $info = Get-ScheduledTaskInfo -TaskName 'CampusAutoLogin' -ErrorAction Stop
+                $last = if ($info.LastRunTime -and $info.LastRunTime.Year -gt 2000) { $info.LastRunTime.ToString('MM-dd HH:mm') } else { '尚未运行过' }
+                $res = [int]$info.LastTaskResult
+                $tag = if ($res -eq 0) { '(正常)' } elseif ($res -eq 267009) { '(运行中)' } else { '(异常, 可截图反馈)' }
+                Log ('  上次运行: ' + $last + '   结果码: ' + $res + ' ' + $tag)
+            } catch { }
         }
         if (Test-Path $pauseFlagPath) {
             Log '⚠ 当前处于【暂停】状态：不会自动联网；点"恢复自动联网"结束（12小时后也会自动恢复）' 'warn'
