@@ -552,6 +552,14 @@ while ($true) {
             }
         }
 
+        # WiFi 状态持久化 + 存活心跳: 每 60 秒写一次 runtime-state.json
+        # (向导用"状态文件更新时间"判断守护是否活着, 无需管理员权限)
+        if ((Get-Date) -ge $nextWifiLog) {
+            $cur = Get-CurrentWifiSsid
+            Save-RuntimeState $cur
+            $nextWifiLog = (Get-Date).AddSeconds(60)
+        }
+
         # 暂停开关: 向导写入 pause.flag 后不登录不抢回; 12小时自动恢复(防学生忘记恢复导致断网)
         # 节流: 每2秒查一次标志文件, 不影响在线巡检节奏
         if ((Get-Date) -ge $script:nextPauseCheck) {
@@ -579,13 +587,7 @@ while ($true) {
         $needRefresh = $inBootGrace -or ((Get-Date) - $posCheckedAt).TotalSeconds -ge $Script:PosRefreshSec -or $gwMissStreak -ge 3
         if ($needRefresh) { Refresh-Position; $gwMissStreak = 0 }
 
-        # WiFi 状态持久化 + 存活心跳: 每 60 秒写一次 runtime-state.json
-        # (向导用"状态文件更新时间"判断守护是否活着, 无需管理员权限)
-        if ((Get-Date) -ge $nextWifiLog) {
-            $cur = Get-CurrentWifiSsid
-            Save-RuntimeState $cur
-            $nextWifiLog = (Get-Date).AddSeconds(60)
-        }
+
 
         if ($lastAway -ne (-not $onCampus)) {
             if ($onCampus) { Write-Log '>> 检测到校园网: 秒级抢占模式' }

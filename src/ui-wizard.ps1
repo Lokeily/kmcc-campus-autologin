@@ -32,7 +32,7 @@ public static class DpiAwareHelper {
 $cfgPath = Join-Path $InstallDir 'config.json'
 $pauseFlagPath = Join-Path $InstallDir 'pause.flag'
 $daemonLogPath = Join-Path $InstallDir 'campus-autologin.log'
-$AppVersion = 'v1.1.5'
+$AppVersion = 'v1.2.0'
 
 # ===== 缩放: 按屏幕可用空间自适应(目标占 82% 高), 限制在 0.85~1.25 之间 =====
 $script:DesignW = 520
@@ -629,7 +629,7 @@ function Test-NetQuick {
     try {
         $t = New-Object System.Net.Sockets.TcpClient
         $i = $t.BeginConnect('223.5.5.5', 53, $null, $null)
-        $ok = $i.AsyncWaitHandle.WaitOne(700) -and $t.Connected
+        $ok = $i.AsyncWaitHandle.WaitOne(450) -and $t.Connected
         $t.Close()
         return $ok
     } catch { return $false }
@@ -642,7 +642,7 @@ function Test-PortalQuick {
         $u = [Uri]([string]((Get-Content $cpath -Raw -Encoding UTF8 | ConvertFrom-Json).PortalUrl))
         $t = New-Object System.Net.Sockets.TcpClient
         $i = $t.BeginConnect($u.Host, $u.Port, $null, $null)
-        $ok = $i.AsyncWaitHandle.WaitOne(700) -and $t.Connected
+        $ok = $i.AsyncWaitHandle.WaitOne(450) -and $t.Connected
         $t.Close()
         return $ok
     } catch { return $null }

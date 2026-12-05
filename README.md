@@ -48,7 +48,7 @@
 
 ## 🚀 快速开始
 
-**直达下载**：[KMCC校园网无感连接-安装版.exe](https://github.com/Lokeily/kmcc-campus-autologin/releases/latest/download/KMCC-Campus-AutoConnect-v1.1.1.exe)
+**直达下载**：[KMCC校园网无感连接-安装版.exe](https://github.com/Lokeily/kmcc-campus-autologin/releases/latest/download/KMCC-Campus-AutoConnect.exe)
 
 ### 方式一：直接使用安装包（推荐）
 
@@ -175,7 +175,6 @@ DDDDD={账号}&upass={变换后密码}&R1=0&R2=1&para=00&0MKKey=123456&v6ip=
 | 其他网关拒绝 | 人数 / 时段 / 余额等提示 | 普通退避（10s → 20s → … 封顶 60s） |
 | 网络异常 | 请求超时 / 连接失败 | 保持秒级抢回流程 |
 
-### 4. 开机时序
 ### 4. 开机时序
 
 ```

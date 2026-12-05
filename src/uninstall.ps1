@@ -118,14 +118,15 @@ foreach ($p in $leftovers) {
 }
 Log "[*] TEMP 遗留清理: 清除 $cleaned 项"
 
-# 6) 终验: 任务不存在 + 目录不存在
+# 6) 终验: 两个任务都不存在 + 目录不存在
 $t = Get-ScheduledTask -TaskName 'CampusAutoLogin' -ErrorAction SilentlyContinue
+$tc = Get-ScheduledTask -TaskName 'CampusAutoLogin_CredAlert' -ErrorAction SilentlyContinue
 $dirGone = (-not (Test-Path -LiteralPath $Dir))
-if ($null -eq $t -and $dirGone) {
+if ($null -eq $t -and $null -eq $tc -and $dirGone) {
     Log '[OK] 卸载完成: 计划任务/守护进程/启动项/文件/账号密码配置 已彻底清理'
     if ($Quiet) { exit 0 }
 } else {
-    Log ('[X] 卸载未完全(任务存在=' + ($null -ne $t) + ', 目录残留=' + (-not $dirGone) + '), 详见上方记录')
+    Log ('[X] 卸载未完全(主任务存在=' + ($null -ne $t) + ', 提示任务存在=' + ($null -ne $tc) + ', 目录残留=' + (-not $dirGone) + '), 详见上方记录')
     if ($Quiet) { exit 1 }
 }
 
