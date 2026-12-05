@@ -464,20 +464,19 @@ $cbCampus.Add_SelectedIndexChanged({
     $tbOther.Visible = $isOther
     $lblOtherTip.Visible = $isOther
     if ($isOther) {
-        $btnInstall.Top  = (S 536)
-        $lblLog.Top      = (S 636)
-        $rtb.Top         = (S 666)
-        $lblVer.Top      = (S 906)
-        $form.Height     = (S 936)
+        $btnInstall.Top = (S 536)
+        $lblVer.Top     = (S 906)
+        $form.Height    = (S 936)
     } else {
-        $btnInstall.Top  = (S 454)
-        $lblLog.Top      = (S 552)
-        $rtb.Top         = (S 582)
-        $lblVer.Top      = (S 822)
-        $form.Height     = (S 852)
+        $btnInstall.Top = (S 454)
+        $lblVer.Top     = (S 822)
+        $form.Height    = (S 852)
     }
-    $rowY = (S 552); if ($isOther) { $rowY = (S 636) }
+    # 胶囊行与日志框之间保留空隙: 胶囊 AutoSize 高度约 34px, 日志框下移留白, 避免融入日志框
+    $rowY = (S 528); if ($isOther) { $rowY = (S 612) }
     foreach ($c in @($chipDaemon, $chipNet, $btnPause, $btnUninstall)) { try { $c.Top = $rowY } catch { } }
+    $rtbTop = (S 590); if ($isOther) { $rtbTop = (S 674) }
+    try { $rtb.Top = $rtbTop; $rtb.Height = (S 160) } catch { }
 })
 
 $btnInstall.Left = (S 26); $btnInstall.Top = (S 454); $btnInstall.Width = ($W - (S 52)); $btnInstall.Height = (S 48)
@@ -555,7 +554,7 @@ function New-Chip([string]$text, [System.Drawing.Color]$fg, [System.Drawing.Colo
     $c.UseCompatibleTextRendering = $true
     $c.AutoSize = $true
     $c.Cursor = 'Hand'
-    $c.Top = (S 552)
+    $c.Top = (S 528)
     $form.Controls.Add($c)
     Set-RoundRegion $c ([int]($c.Height / 2))
     return $c
@@ -684,7 +683,7 @@ function Update-PauseButton {
 }
 
 $rtb = New-Object System.Windows.Forms.RichTextBox
-$rtb.Left = (S 26); $rtb.Top = (S 582); $rtb.Width = ($W - (S 52)); $rtb.Height = (S 170)
+$rtb.Left = (S 26); $rtb.Top = (S 590); $rtb.Width = ($W - (S 52)); $rtb.Height = (S 160)
 $rtb.ReadOnly = $true
 $rtb.BackColor = $C_LOG_BG
 $rtb.ForeColor = [System.Drawing.Color]::FromArgb(206, 212, 224)
