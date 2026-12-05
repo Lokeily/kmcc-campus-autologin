@@ -9,6 +9,11 @@ param([string]$InstallDir = (Join-Path $env:LOCALAPPDATA 'CampusAutoLogin'))
 $ErrorActionPreference = 'Stop'
 $bootLog = Join-Path $env:TEMP 'campus_ui_boot.txt'
 try { "[$(Get-Date -Format 'HH:mm:ss')] 1-boot" | Set-Content $bootLog -Encoding UTF8 } catch { }
+# 加载期崩溃陷阱: 任何致命错误都写入 boot 日志(行号+信息), 便于远程排障
+trap {
+    try { Add-Content -Path $bootLog -Value ('LOAD-ERROR line ' + $_.InvocationInfo.ScriptLineNumber + ': ' + $_.Exception.Message) } catch { }
+    break
+}
 
 # ===== DPI 感知(必须在加载 WinForms 前调用, 否则高缩放屏幕位图拉伸会模糊) =====
 try {
@@ -25,7 +30,9 @@ public static class DpiAwareHelper {
 [void][System.Reflection.Assembly]::LoadWithPartialName('System.Drawing')
 
 $cfgPath = Join-Path $InstallDir 'config.json'
-$AppVersion = 'v1.1.2'
+$pauseFlagPath = Join-Path $InstallDir 'pause.flag'
+$daemonLogPath = Join-Path $InstallDir 'campus-autologin.log'
+$AppVersion = 'v1.1.5'
 
 # ===== 缩放: 按屏幕可用空间自适应(目标占 82% 高), 限制在 0.85~1.25 之间 =====
 $script:DesignW = 520
@@ -74,20 +81,31 @@ $presets = @(
 )
 # ================= 自动检测 =================
 function Get-LocalIPv4 {
+    # 优先返回"有 IPv4 网关的网卡"的地址(真实出口), 排除虚拟网卡/未连接(169.254.*)干扰,
+    # 否则装了 VMware/Hyper-V/WSL 的电脑第一个 IP 可能是虚拟适配器, 推导出错误的校园网段
     $out = @()
+    $gw = @()
     try {
         foreach ($nic in [System.Net.NetworkInformation.NetworkInterface]::GetAllNetworkInterfaces()) {
             if ($nic.OperationalStatus -ne 'Up') { continue }
             if ($nic.NetworkInterfaceType -eq 'Loopback') { continue }
             try {
+                $hasGw = $false
+                foreach ($g in $nic.GetIPProperties().GatewayAddresses) {
+                    if ($g.Address.AddressFamily -eq [System.Net.Sockets.AddressFamily]::InterNetwork -and $g.Address.IPAddressToString -ne '0.0.0.0') { $hasGw = $true; break }
+                }
                 foreach ($ua in $nic.GetIPProperties().UnicastAddresses) {
                     if ($ua.Address.AddressFamily -eq [System.Net.Sockets.AddressFamily]::InterNetwork) {
-                        $out += $ua.Address.IPAddressToString
+                        $ip = $ua.Address.IPAddressToString
+                        if ($ip -match '^169\.254\.') { continue }
+                        $out += $ip
+                        if ($hasGw) { $gw += $ip }
                     }
                 }
             } catch { }
         }
     } catch { }
+    if ($gw.Count -gt 0) { return $gw }
     return $out
 }
 
@@ -115,10 +133,14 @@ function Find-PortalUrl {
                 $loc = [string]$resp.Headers['Location']
                 $resp.Close()
                 if ($loc) {
+                    # 兼容相对路径重定向(如 Location: /0.htm)与绝对地址
                     try {
-                        $lu = [Uri]$loc
+                        $base = [Uri]$u
+                        $lu = New-Object Uri -ArgumentList $base, $loc
                         if ($lu.Host) { return "http://$($lu.Host)/0.htm" }
-                    } catch { }
+                    } catch {
+                        try { $lu2 = [Uri]$loc; if ($lu2.Host) { return "http://$($lu2.Host)/0.htm" } } catch { }
+                    }
                 }
             }
         } catch { }
@@ -190,7 +212,7 @@ $C_BG      = [System.Drawing.Color]::FromArgb(246, 248, 251)
 $C_TEXT    = [System.Drawing.Color]::FromArgb(32, 36, 44)
 $C_MUTED   = [System.Drawing.Color]::FromArgb(110, 118, 134)
 $C_LINE    = [System.Drawing.Color]::FromArgb(214, 220, 230)
-$C_PRIMARY = [System.Drawing.Color]::FromArgb(0, 118, 214)
+$C_PRIMARY = [System.Drawing.Color]::FromArgb(0, 113, 227)
 $C_PRIM_HO = [System.Drawing.Color]::FromArgb(0, 96, 178)
 $C_PRIM_DN = [System.Drawing.Color]::FromArgb(0, 82, 156)
 $C_LOG_BG  = [System.Drawing.Color]::FromArgb(22, 24, 29)
@@ -447,31 +469,58 @@ $cbCampus.Add_SelectedIndexChanged({
     $tbOther.Visible = $isOther
     $lblOtherTip.Visible = $isOther
     if ($isOther) {
-        $btnInstall.Top  = (S 536)
-        $lblLog.Top      = (S 636)
-        $rtb.Top         = (S 666)
-        $lblVer.Top      = (S 906)
-        $form.Height     = (S 936)
+        $btnInstall.Top = (S 536)
+        $lblVer.Top     = (S 906)
+        $form.Height    = (S 936)
     } else {
-        $btnInstall.Top  = (S 454)
-        $lblLog.Top      = (S 552)
-        $rtb.Top         = (S 582)
-        $lblVer.Top      = (S 822)
-        $form.Height     = (S 852)
+        $btnInstall.Top = (S 454)
+        $lblVer.Top     = (S 822)
+        $form.Height    = (S 852)
     }
+    # 胶囊容器与日志框之间保留空隙, 避免融入日志框
+    $pY = (S 524); if ($isOther) { $pY = (S 608) }
+    try { $chipPanel.Top = $pY } catch { }
+    $rtbTop = (S 620); if ($isOther) { $rtbTop = (S 704) }
+    try { $rtb.Top = $rtbTop; $rtb.Height = (S 150) } catch { }
 })
 
 $btnInstall.Left = (S 26); $btnInstall.Top = (S 454); $btnInstall.Width = ($W - (S 52)); $btnInstall.Height = (S 48)
 
 $progress = New-Object System.Windows.Forms.ProgressBar
-$progress.Style = 'Marquee'
-$progress.MarqueeAnimationSpeed = 25
+$progress.Style = 'Blocks'
+$progress.Value = 0
 $progress.Left = (S 26); $progress.Top = (S 512); $progress.Width = ($W - (S 52)); $progress.Height = (S 8)
 $progress.Visible = $false
 $form.Controls.Add($progress)
 
-function Start-Progress { if ($form.IsDisposed) { return }; $script:progress.Visible = $true; $script:btnInstall.Enabled = $false }
-function Stop-Progress  { if ($form.IsDisposed) { return }; $script:progress.Visible = $false; $script:btnInstall.Enabled = $true }
+# 步骤化进度: 每个安装阶段推进百分比, 当前步骤写在安装按钮上, 让用户看得见装到哪一步
+function Set-Step([int]$pct, [string]$stepText) {
+    if ($form.IsDisposed) { return }
+    try {
+        $script:stepPct = [Math]::Min([Math]::Max(0, $pct), 100)
+        $progress.Value = $script:stepPct
+        if ($stepText) { $btnInstall.Text = $stepText }
+    } catch { }
+}
+function Start-Progress {
+    if ($form.IsDisposed) { return }
+    $script:stepPct = 5
+    $progress.Value = 5
+    $progress.Visible = $true
+    $btnInstall.Text = '准备安装...'
+    $btnInstall.Enabled = $false
+    # 安装期间锁定输入, 防止中途切换校区/改配置造成界面与实际配置不一致
+    foreach ($c in @($tbUser, $tbPwd, $cbCampus, $chkAlways, $tbOther, $chipDaemon, $chipNet, $btnPause, $btnUninstall)) { try { $c.Enabled = $false } catch { } }
+}
+function Stop-Progress  {
+    if ($form.IsDisposed) { return }
+    $script:stepPct = 0
+    $progress.Value = 0
+    $progress.Visible = $false
+    $btnInstall.Text = '一 键 安 装'
+    $btnInstall.Enabled = $true
+    foreach ($c in @($tbUser, $tbPwd, $cbCampus, $chkAlways, $tbOther, $chipDaemon, $chipNet, $btnPause, $btnUninstall)) { try { $c.Enabled = $true } catch { } }
+}
 $btnInstall.FlatStyle = 'Flat'
 $btnInstall.FlatAppearance.BorderSize = 0
 $btnInstall.FlatAppearance.MouseOverBackColor = $C_PRIM_HO
@@ -483,18 +532,177 @@ $btnInstall.UseCompatibleTextRendering = $true
 $btnInstall.Cursor = 'Hand'
 Set-RoundRegion $btnInstall (S 10)
 $form.Controls.Add($btnInstall)
+# 回车键 = 一键安装(填完账号密码直接回车即可), 按钮禁用时 Enter 自动失效
+$form.AcceptButton = $btnInstall
 
-# ---- 日志区 ----
-$lblLog = New-Object System.Windows.Forms.Label
-$lblLog.Text = '运行日志'
-$lblLog.Left = (S 30); $lblLog.Top = (S 552); $lblLog.Width = (S 280); $lblLog.Height = (S 30); $lblLog.TextAlign = 'MiddleLeft'
-$lblLog.Font = [System.Drawing.Font]::new($FF_UI, (FS 10), [System.Drawing.FontStyle]::Regular, [System.Drawing.GraphicsUnit]::Pixel)
-$lblLog.UseCompatibleTextRendering = $true
-$lblLog.ForeColor = $C_MUTED
-$form.Controls.Add($lblLog)
+# ---- 状态胶囊行 (守护 / 网络 / 暂停 / 卸载): Apple 风格极简胶囊, 每20秒自动刷新, 点击弹出详情 ----
+$cGreenFg  = [System.Drawing.Color]::FromArgb(24, 128, 76)
+$cGreenBg  = [System.Drawing.Color]::FromArgb(232, 246, 238)
+$cOrangeFg = [System.Drawing.Color]::FromArgb(158, 96, 8)
+$cOrangeBg = [System.Drawing.Color]::FromArgb(255, 244, 224)
+$cRedFg    = [System.Drawing.Color]::FromArgb(196, 62, 48)
+$cRedBg    = [System.Drawing.Color]::FromArgb(255, 236, 233)
+$cGrayFg   = [System.Drawing.Color]::FromArgb(110, 110, 115)
+$cGrayBg   = [System.Drawing.Color]::FromArgb(240, 240, 244)
+$cBlueFg   = [System.Drawing.Color]::FromArgb(0, 113, 227)
+$cBlueBg   = [System.Drawing.Color]::FromArgb(230, 240, 253)
+
+# 胶囊容器: 浅灰圆角大框, 整体居中于窗口, 2×2 网格固定尺寸(确定性布局, 无 AutoSize 竞态)
+$chipPanel = New-Object System.Windows.Forms.Panel
+$chipPanel.BackColor = [System.Drawing.Color]::FromArgb(243, 243, 246)
+$chipPanel.Left = (S 26); $chipPanel.Top = (S 524)
+$chipPanel.Width = (S 334); $chipPanel.Height = (S 86)
+$form.Controls.Add($chipPanel)
+try { Set-RoundRegion $chipPanel (S 16) } catch { }
+
+function New-Chip([string]$text, [System.Drawing.Color]$fg, [System.Drawing.Color]$bg, [int]$ix) {
+    $c = New-Object System.Windows.Forms.Button
+    $c.Text = $text
+    $c.FlatStyle = 'Flat'
+    $c.FlatAppearance.BorderSize = 0
+    $c.FlatAppearance.MouseOverBackColor = $bg   # 悬停不变色, 安静优雅
+    $c.BackColor = $bg
+    $c.ForeColor = $fg
+    $c.Font = [System.Drawing.Font]::new($FF_UI, (FS 10), [System.Drawing.FontStyle]::Regular, [System.Drawing.GraphicsUnit]::Pixel)
+    $c.UseCompatibleTextRendering = $true
+    $c.TextAlign = 'MiddleCenter'
+    $c.Size = New-Object System.Drawing.Size -ArgumentList ((S 150), (S 30))
+    $c.Cursor = 'Hand'
+    # 2×2 网格坐标在创建时写死(尺寸固定, 无时序依赖)
+    $col = $ix % 2; $row = [Math]::Floor($ix / 2)
+    $c.Left = $(if ($col -eq 0) { (S 12) } else { (S 172) })
+    $c.Top = $(if ($row -eq 0) { (S 8) } else { (S 48) })
+    $chipPanel.Controls.Add($c)
+    Set-RoundRegion $c ([int]($c.Height / 2))
+    return $c
+}
+$chipDaemon = New-Chip '守护 未安装' $cGrayFg $cGrayBg 0
+$chipNet    = New-Chip '网络 未知' $cGrayFg $cGrayBg 1
+$btnPause   = New-Chip '暂停联网' $cBlueFg $cBlueBg 2
+$btnUninstall = New-Chip '一键卸载' $cRedFg $cRedBg 3
+# 胶囊容器布局由 Show 后的 Update-Chips → Reposition-Chips 完成(函数定义在下方, 此处不可提前调用)
+
+# 心跳判活: runtime-state.json 由守护每 60 秒写一次, 7 分钟内有更新 = 守护活着 (免管理员, 绝对可靠)
+function Test-DaemonAlive {
+    try {
+        $sp = Join-Path $InstallDir 'runtime-state.json'
+        if (-not (Test-Path $sp)) { return $false }
+        $j = Get-Content $sp -Raw -Encoding UTF8 | ConvertFrom-Json
+        if (-not $j.UpdatedAt) { return $false }
+        return (((Get-Date) - [datetime]$j.UpdatedAt).TotalMinutes -lt 7)
+    } catch { return $false }
+}
+
+function Get-DaemonStatus {
+    $d = @{ Paused = (Test-Path $pauseFlagPath); Alive = (Test-DaemonAlive); Heartbeat = ''; TaskKnown = $false; TaskState = ''; LastRun = ''; LastResult = ''; LastTag = '' }
+    try {
+        $sp = Join-Path $InstallDir 'runtime-state.json'
+        if (Test-Path $sp) {
+            $j = Get-Content $sp -Raw -Encoding UTF8 | ConvertFrom-Json
+            if ($j.UpdatedAt) {
+                $min = [int]((Get-Date) - [datetime]$j.UpdatedAt).TotalMinutes
+                $d.Heartbeat = $(if ($min -le 0) { '刚刚' } else { "$min 分钟前" })
+            }
+        }
+    } catch { }
+    try {
+        $q = @(& schtasks.exe /Query /FO CSV /TN 'CampusAutoLogin' 2>$null)
+        if ($LASTEXITCODE -eq 0 -and $q.Count -ge 2) {
+            $d.TaskKnown = $true
+            try {
+                $row = ($q | ConvertFrom-Csv)[0]
+                $d.TaskState = [string]($row.PSObject.Properties | Select-Object -Index 3).Value
+            } catch { }
+        }
+    } catch { }
+    try {
+        $info = Get-ScheduledTaskInfo -TaskName 'CampusAutoLogin' -ErrorAction Stop
+        if ($info.LastRunTime -and $info.LastRunTime.Year -gt 2000) { $d.LastRun = $info.LastRunTime.ToString('MM-dd HH:mm') }
+        $d.LastResult = [string][int]$info.LastTaskResult
+        $r = [int]$info.LastTaskResult
+        $d.LastTag = $(if ($r -eq 0) { '(正常)' } elseif ($r -eq 267009) { '(运行中)' } else { '' })
+    } catch { }
+    return $d
+}
+
+function Test-NetQuick {
+    try {
+        $t = New-Object System.Net.Sockets.TcpClient
+        $i = $t.BeginConnect('223.5.5.5', 53, $null, $null)
+        $ok = $i.AsyncWaitHandle.WaitOne(450) -and $t.Connected
+        $t.Close()
+        return $ok
+    } catch { return $false }
+}
+
+function Test-PortalQuick {
+    try {
+        $cpath = Join-Path $InstallDir 'config.json'
+        if (-not (Test-Path $cpath)) { return $null }
+        $u = [Uri]([string]((Get-Content $cpath -Raw -Encoding UTF8 | ConvertFrom-Json).PortalUrl))
+        $t = New-Object System.Net.Sockets.TcpClient
+        $i = $t.BeginConnect($u.Host, $u.Port, $null, $null)
+        $ok = $i.AsyncWaitHandle.WaitOne(450) -and $t.Connected
+        $t.Close()
+        return $ok
+    } catch { return $null }
+}
+
+# 网络探测缓存 (供详情弹窗复用, 避免重复探测)
+$script:lastNetOk = $null
+$script:lastPortalOk = $null
+
+function Set-Chip([System.Windows.Forms.Button]$c, [string]$text, [System.Drawing.Color]$fg, [System.Drawing.Color]$bg) {
+    $c.Text = $text
+    $c.ForeColor = $fg
+    $c.BackColor = $bg
+    Set-RoundRegion $c ([int]($c.Height / 2))
+}
+
+# 容器整体居中; 胶囊坐标在创建时已写死, 此处仅需保证容器位置
+function Reposition-Chips {
+    if ($form.IsDisposed) { return }
+    try {
+        $chipPanel.Left = [int](($form.ClientSize.Width - $chipPanel.Width) / 2)
+        Set-RoundRegion $chipPanel (S 16)
+    } catch { }
+}
+
+# 静默刷新两颗状态胶囊 (不写日志; 安装进行中跳过, 避免探测卡 UI)
+function Update-Chips {
+    if ($form.IsDisposed) { return }
+    if (-not $btnInstall.Enabled) { return }
+    try {
+        $d = Get-DaemonStatus
+        if ($d.Paused) { Set-Chip $chipDaemon '守护 已暂停' $cOrangeFg $cOrangeBg }
+        elseif ($d.Alive) { Set-Chip $chipDaemon '守护 运行中' $cGreenFg $cGreenBg }
+        elseif ($d.TaskKnown) { Set-Chip $chipDaemon '守护 未活动' $cOrangeFg $cOrangeBg }
+        else { Set-Chip $chipDaemon '守护 未安装' $cGrayFg $cGrayBg }
+
+        $script:lastNetOk = Test-NetQuick
+        if ($lastNetOk) {
+            Set-Chip $chipNet '网络 已连通' $cGreenFg $cGreenBg
+            $script:lastPortalOk = $null
+        } else {
+            $script:lastPortalOk = Test-PortalQuick
+            if ($null -eq $lastPortalOk) { Set-Chip $chipNet '网络 未知' $cGrayFg $cGrayBg }
+            elseif ($lastPortalOk) { Set-Chip $chipNet '网络 未认证' $cOrangeFg $cOrangeBg }
+            else { Set-Chip $chipNet '网络 不通' $cRedFg $cRedBg }
+        }
+        Update-PauseButton
+        Reposition-Chips
+    } catch { }
+}
+
+# 按当前标志文件刷新暂停按钮文字
+function Update-PauseButton {
+    if ($form.IsDisposed) { return }
+    try { $btnPause.Text = if (Test-Path $pauseFlagPath) { '恢复联网' } else { '暂停联网' } } catch { }
+    Reposition-Chips
+}
 
 $rtb = New-Object System.Windows.Forms.RichTextBox
-$rtb.Left = (S 26); $rtb.Top = (S 582); $rtb.Width = ($W - (S 52)); $rtb.Height = (S 170)
+$rtb.Left = (S 26); $rtb.Top = (S 620); $rtb.Width = ($W - (S 52)); $rtb.Height = (S 150)
 $rtb.ReadOnly = $true
 $rtb.BackColor = $C_LOG_BG
 $rtb.ForeColor = [System.Drawing.Color]::FromArgb(206, 212, 224)
@@ -513,6 +721,151 @@ $lblVer.UseCompatibleTextRendering = $true
 $lblVer.ForeColor = $C_DIM
 $lblVer.TextAlign = 'MiddleCenter'
 $form.Controls.Add($lblVer)
+
+# ================= 版本更新 =================
+# 每次打开软件: 异步检查 GitHub Releases 最新版; 发现更新则提示并可一键更新
+# 首次运行某个版本: 弹窗展示该版本更新要点(大版本提示)
+$statePath = Join-Path $InstallDir 'ui-state.json'
+$updateRepo = 'Lokeily/kmcc-campus-autologin'
+
+function Get-UiState {
+    try {
+        if (Test-Path $statePath) { return (Get-Content $statePath -Raw -Encoding UTF8 | ConvertFrom-Json) }
+    } catch { }
+    return [pscustomobject]@{ LastSeenVersion = ''; SkippedVersion = '' }
+}
+function Save-UiState($st) {
+    try {
+        if (-not (Test-Path $InstallDir)) { New-Item -ItemType Directory -Path $InstallDir -Force | Out-Null }
+        $st | ConvertTo-Json | Set-Content -Path $statePath -Encoding UTF8
+    } catch { }
+}
+
+# 远程版本是否比本地新 (v1.1.5 vs v1.2.0 逐段数字比较)
+function Test-NewerVersion([string]$remote, [string]$local) {
+    try {
+        $r = @((($remote -replace '^[vV]', '') -split '[^0-9]+') | Where-Object { $_ -ne '' } | ForEach-Object { [int]$_ })
+        $l = @((($local  -replace '^[vV]', '') -split '[^0-9]+') | Where-Object { $_ -ne '' } | ForEach-Object { [int]$_ })
+        for ($i = 0; $i -lt [Math]::Max($r.Count, $l.Count); $i++) {
+            $rv = if ($i -lt $r.Count) { $r[$i] } else { 0 }
+            $lv = if ($i -lt $l.Count) { $l[$i] } else { 0 }
+            if ($rv -gt $lv) { return $true }
+            if ($rv -lt $lv) { return $false }
+        }
+    } catch { }
+    return $false
+}
+
+# 各版本更新要点(大版本首次运行展示)
+$changeLogs = @{
+    'v1.1.5' = @(
+        '💊 状态胶囊面板 — 守护 / 网络状态一目了然，点击可看详情',
+        '⏸ 暂停 / 恢复联网 — 一键让守护休息，12 小时后自动恢复',
+        '🧹 一键卸载 — 彻底清理任务、进程、文件和账号密码配置',
+        '🔇 更安静的启动 — 双击不再闪现控制台黑框',
+        '🛡 密码错误弹窗提醒 — 不再反复重试触发网关锁号',
+        '🔄 软件内自动检查更新 — 有新版本时一键升级'
+    )
+}
+
+# 首次运行当前版本: 展示更新要点
+function Show-WhatIsNew {
+    try {
+        $st = Get-UiState
+        if ([string]$st.LastSeenVersion -eq $AppVersion) { return }
+        $st.LastSeenVersion = $AppVersion
+        Save-UiState $st
+        if (-not $changeLogs.ContainsKey($AppVersion)) { return }
+        $body = ($changeLogs[$AppVersion] -join "`n")
+        [void][System.Windows.Forms.MessageBox]::Show(
+            "已更新到 $AppVersion`n`n本次更新内容：`n$body`n`n祝使用愉快！",
+            '欢迎使用 KMCC校园网无感连接', 'OK', 'Information')
+        Log "✨ 已更新到 $AppVersion（更新内容已展示）" 'ok'
+    } catch { }
+}
+
+# 异步检查更新(不阻塞界面; 失败静默, 不影响正常使用)
+$script:updateTask = $null
+$script:updateDone = $false
+function Start-UpdateCheck {
+    try {
+        [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
+        $wc = New-Object System.Net.WebClient
+        $wc.Headers.Add('User-Agent', 'KMCC-Updater')
+        $wc.Headers.Add('Accept', 'application/vnd.github+json')
+        $wc.Proxy = $null
+        # 关键: DownloadString 在 PS5.1 会按系统 GBK 解码 UTF-8 响应, 中文 release 内容变乱码导致 JSON 解析失败
+        #       改用 DownloadData 拿字节流, 显式 UTF-8 解码
+        $script:updateTask = $wc.DownloadDataTaskAsync("https://api.github.com/repos/$updateRepo/releases/latest")
+    } catch { $script:updateDone = $true }
+}
+
+# 由定时器轮询异步结果: 有新版则提示(每个版本只提示一次)
+function Test-UpdateResult {
+    if ($script:updateDone) { return }
+    if ($null -eq $script:updateTask) { return }
+    if (-not $script:updateTask.IsCompleted) { return }
+    $script:updateDone = $true
+    try {
+        $rel = [Text.Encoding]::UTF8.GetString($script:updateTask.Result) | ConvertFrom-Json
+        $tag = [string]$rel.tag_name
+        if (-not $tag) { return }
+        if (-not (Test-NewerVersion $tag $AppVersion)) {
+            Log "· 已是最新版本 $AppVersion" 'info'
+            return
+        }
+        $st = Get-UiState
+        if ([string]$st.SkippedVersion -eq $tag) { Log "· 发现新版本 $tag（已选择稍后更新）" 'warn'; return }
+        Log "🔔 发现新版本 $tag（当前 $AppVersion）" 'ok'
+        $note = [string]$rel.body
+        if ($note.Length -gt 500) { $note = $note.Substring(0, 500) + '…' }
+        $ans = [System.Windows.Forms.MessageBox]::Show(
+            "发现新版本 $tag（当前 $AppVersion）`n`n更新内容：`n$note`n`n立即更新？`n（将下载新版安装包并自动覆盖安装，账号密码与配置会保留）",
+            '发现新版本', 'YesNo', 'Question')
+        if ($ans -eq [System.Windows.Forms.DialogResult]::Yes) {
+            Invoke-SelfUpdate $tag
+        } else {
+            $st.SkippedVersion = $tag
+            Save-UiState $st
+            Log "· 已选择稍后更新到 $tag" 'info'
+        }
+    } catch {
+        Log '· 更新检查未完成（网络不可用，不影响正常使用）' 'info'
+    }
+}
+
+# 一键自更新: 下载固定 asset 名到 TEMP 并启动(新包会走覆盖安装流程)
+function Invoke-SelfUpdate([string]$tag) {
+    if ($form.IsDisposed) { return }
+    try {
+        $url = "https://github.com/$updateRepo/releases/latest/download/KMCC-Campus-AutoConnect.exe"
+        $tmp = Join-Path $env:TEMP 'KMCC_update_setup.exe'
+        Log "→ 正在下载 $tag 安装包 ..." 'info'
+        Set-Step 50 '下载新版本...'
+        Start-Progress
+        [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
+        $wc = New-Object System.Net.WebClient
+        $wc.Headers.Add('User-Agent', 'KMCC-Updater')
+        $wc.Proxy = $null
+        $dl = $wc.DownloadFileTaskAsync($url, $tmp)
+        while (-not $dl.IsCompleted) {
+            [System.Windows.Forms.Application]::DoEvents()
+            Start-Sleep -Milliseconds 120
+        }
+        if (-not $dl.IsCompleted -or -not (Test-Path $tmp) -or (Get-Item $tmp).Length -lt 100KB) {
+            Log '✗ 下载失败，请稍后重试或到 GitHub Releases 手动下载' 'err'
+            Stop-Progress
+            return
+        }
+        Log '✓ 下载完成，正在启动新版安装程序（覆盖安装，配置保留）...' 'ok'
+        Set-Step 100 '正在启动安装...'
+        Start-Process -FilePath $tmp
+        Start-Sleep -Milliseconds 800
+        if (-not $form.IsDisposed) { $form.Close() }
+    } catch {
+        if (-not $form.IsDisposed) { Log "✗ 更新失败: $($_.Exception.Message)" 'err'; Stop-Progress }
+    }
+}
 
 # ---- 日志函数 ----
 # 安全写入: 窗口/日志框已被关闭释放时直接跳过, 否则后台流程在 DoEvents 泵到关闭消息后
@@ -534,6 +887,13 @@ function Log([string]$msg, [string]$level) {
         $rtb.AppendText("$msg`r`n")
         $rtb.SelectionStart = $rtb.TextLength
         $rtb.ScrollToCaret()
+        # 日志行数上限: 超过 600 行截掉前段, 防止长时间运行内存增长/滚动变卡
+        if ($rtb.Lines.Count -gt 600) {
+            $keep = ($rtb.Lines | Select-Object -Last 400) -join "`r`n"
+            $rtb.Text = "[... 更早的日志已省略 ...]`r`n" + $keep
+            $rtb.SelectionStart = $rtb.TextLength
+            $rtb.ScrollToCaret()
+        }
         try { [System.Windows.Forms.Application]::DoEvents() } catch { }
     } catch { }
 }
@@ -548,6 +908,8 @@ $btnInstall.Add_Click({
     $btnInstall.Text = '安 装 中 ...'
     $btnInstall.BackColor = [System.Drawing.Color]::FromArgb(148, 162, 182)
     Start-Progress
+    # 重新安装 = 明确要求恢复联网, 清掉可能存在的暂停标志
+    Remove-Item $pauseFlagPath -Force -ErrorAction SilentlyContinue
     try {
         $isOther = ($cbCampus.SelectedIndex -eq 2)
         if ($isOther) {
@@ -564,6 +926,7 @@ $btnInstall.Add_Click({
             $preset = $presets[$cbCampus.SelectedIndex]
         }
         Log '开始安装' 'info'
+        Set-Step 10 '探测门户地址...'
 
         # 1. 门户: 其他=手填 > 预设 > 自动探测
         $portal = ''
@@ -591,6 +954,7 @@ $btnInstall.Add_Click({
         else { Log '· 未检测到无线连接（可能是有线网）' }
 
         # 3. 认证方式: 自动探测 > 预设
+        Set-Step 25 '识别认证参数...'
         Log '→ 正在识别认证方式 ...'
         $ap = Detect-AuthParams $portal
         if (-not $ap.Ok) {
@@ -616,6 +980,7 @@ $btnInstall.Add_Click({
         else { Log '· 未取到 IP，按门户可达判断' }
 
         # 5. 写配置
+        Set-Step 40 '写入配置...'
         if (-not (Test-Path $InstallDir)) { New-Item -ItemType Directory -Path $InstallDir -Force | Out-Null }
         $cfg = [ordered]@{
             SchoolName     = $preset.Name
@@ -639,6 +1004,7 @@ $btnInstall.Add_Click({
         Log '✓ 配置已写入' 'ok'
 
         # 6. 安装自启
+        Set-Step 55 '等待管理员确认...'
         Log '→ 正在安装开机自启（请在弹出的管理员窗口点"是"）...'
         $setupTask = Join-Path $InstallDir 'setup-task.ps1'
         $isAdmin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
@@ -653,9 +1019,10 @@ $btnInstall.Add_Click({
                 return
             }
         }
-        # 轮询等待提权脚本结束, 期间 DoEvents 保持界面响应(进度条持续流动)
+        # 轮询等待提权脚本结束, 期间 DoEvents 保持界面响应, 进度条 55%→85% 缓慢推进
         while (-not $p.HasExited) {
             [System.Windows.Forms.Application]::DoEvents()
+            if ($script:stepPct -lt 85) { Set-Step ($script:stepPct + 1) $null }
             Start-Sleep -Milliseconds 150
         }
         # 等待期间窗口可能已被用户关闭: 安装子进程会独立完成, 界面流程到此为止
@@ -666,9 +1033,13 @@ $btnInstall.Add_Click({
             return
         }
 
-        # 7. 验证
+        # 7. 验证 (等待期用 DoEvents 保持界面响应)
+        Set-Step 92 '验证联网...'
         Log '→ 正在验证联网 ...'
-        Start-Sleep -Seconds 5
+        for ($wv = 0; $wv -lt 50; $wv++) {
+            [System.Windows.Forms.Application]::DoEvents()
+            Start-Sleep -Milliseconds 100
+        }
         $netOk = $false
         try {
             $tcp = New-Object System.Net.Sockets.TcpClient
@@ -677,28 +1048,158 @@ $btnInstall.Add_Click({
             $tcp.Close()
         } catch { }
         if ($netOk) {
+            Set-Step 100 '安装完成 ✓'
             Log '✓ 安装完成，网络已连通' 'ok'
             Log '  提示: 以后修改密码后重新打开本软件一键安装即可, 配置自动保留' 'ok'
             Log '  掉线后约 0.45 秒自动重连，游戏不断线' 'ok'
-            [System.Windows.Forms.MessageBox]::Show("安装完成！`n`n开机自动联网，掉线约 0.45 秒自动重连。`n建议重启一次验证。`n`n小提示：以后如果修改了校园网密码，再次打开本软件，输入新密码后点一键安装即可——安装会自动停掉并替换旧版本，你的其他配置会原样保留。", '完成', 'OK', 'Information') | Out-Null
+            if (-not $form.IsDisposed) {
+                [System.Windows.Forms.MessageBox]::Show("安装完成！`n`n开机自动联网，掉线约 0.45 秒自动重连。`n建议重启一次验证。`n`n小提示：以后如果修改了校园网密码，再次打开本软件，输入新密码后点一键安装即可——安装会自动停掉并替换旧版本，你的其他配置会原样保留。", '完成', 'OK', 'Information') | Out-Null
+            }
         } else {
-            Log '⚠ 已安装，但当前未检测到联网' 'warn'
-            Log '  请确认：已连校园网WiFi / 账号密码正确' 'warn'
+            # 精确诊断: 门户可达+公网不通 → 大概率账号/密码/设备数问题; 门户不可达 → 没连校园网
+            $portalOk = $false
+            try {
+                $pu = [Uri]$portal
+                $pt = New-Object System.Net.Sockets.TcpClient
+                $piar = $pt.BeginConnect($pu.Host, $pu.Port, $null, $null)
+                $portalOk = $piar.AsyncWaitHandle.WaitOne(1500) -and $pt.Connected
+                $pt.Close()
+            } catch { }
+            if ($portalOk) {
+                Log '⚠ 已安装，但暂时未能上网' 'warn'
+                Log '  门户可达、公网不通 → 多半是账号或密码不对，或设备数已满' 'warn'
+                Log '  核对账号密码后重新"一键安装"；密码错误时会有弹窗提示' 'warn'
+            } else {
+                Log '⚠ 已安装，但当前未检测到校园网' 'warn'
+                Log '  请先连上校园网 WiFi（或插网线），再打开本软件重新"一键安装"' 'warn'
+            }
         }
     } catch {
         if (-not $form.IsDisposed) { Log "✗ 出错: $($_.Exception.Message)" 'err' }
     } finally {
         if (-not $form.IsDisposed) {
             Stop-Progress
-            $btnInstall.Enabled = $true
-            $btnInstall.Text = '一 键 安 装'
-            $btnInstall.BackColor = $C_PRIMARY
+            Update-Chips   # 安装结束后立即刷新状态胶囊, 不等 20 秒定时器
+        }
+    }
+})
+
+# ---- 守护胶囊点击: 弹出状态详情 (任务/心跳/上次运行/最近日志) ----
+$chipDaemon.Add_Click({
+    if ($form.IsDisposed) { return }
+    try {
+        Update-Chips
+        $d = Get-DaemonStatus
+        $st = if ($d.Paused) { '已暂停 (点"恢复联网"结束, 12小时后自动恢复)' }
+              elseif ($d.Alive) { '运行中 ✓ (心跳: ' + $d.Heartbeat + ')' }
+              elseif ($d.TaskKnown) { '已注册但未活动 — 守护进程可能被手动关闭, 点"一键安装"重新启动' }
+              else { '未安装 — 填好账号密码点"一键安装"即可' }
+        $lines = @('● 运行状态: ' + $st)
+        # 守护活着/暂停中 = 任务链路必然存在; 只有守护不活动且查询确认无任务才报未注册
+        # (计划任务查询在非管理员/受限环境下有盲区, 查询失败不能当作未注册的证据)
+        $taskTxt = if ($d.TaskKnown) { '已注册' + $(if ($d.TaskState) { ' (状态: ' + $d.TaskState + ')' }) }
+                   elseif ($d.Alive) { '已注册 ✓ (守护运行中)' }
+                   elseif ($d.Paused) { '已注册 (守护已暂停)' }
+                   else { '未注册' }
+        $lines += '● 开机任务: ' + $taskTxt
+        if ($d.LastRun) { $lines += '● 上次运行: ' + $d.LastRun + '   结果码: ' + $d.LastResult + ' ' + $d.LastTag }
+        $tail = Get-Content (Join-Path $InstallDir 'campus-autologin.log') -Tail 5 -Encoding UTF8 -ErrorAction SilentlyContinue
+        if ($tail) { $lines += ''; $lines += '—— 守护日志最近 5 行 ——'; $lines += @($tail) }
+        [System.Windows.Forms.MessageBox]::Show(($lines -join "`r`n"), '守护状态详情', 'OK', 'Information') | Out-Null
+    } catch { }
+})
+
+# ---- 网络胶囊点击: 弹出网络诊断 ----
+$chipNet.Add_Click({
+    if ($form.IsDisposed) { return }
+    try {
+        Update-Chips
+        $net = if ($null -ne $script:lastNetOk) { $lastNetOk } else { Test-NetQuick }
+        $por = $script:lastPortalOk
+        $portalAddr = ''
+        try {
+            $cpath = Join-Path $InstallDir 'config.json'
+            if (Test-Path $cpath) { $portalAddr = [string]((Get-Content $cpath -Raw -Encoding UTF8 | ConvertFrom-Json).PortalUrl) }
+        } catch { }
+        $lines = @()
+        $lines += '● 公网探测 (223.5.5.5:53): ' + $(if ($net) { '通 ✓' } else { '不通 ✗' })
+        if ($portalAddr) { $lines += '● 门户探测 (' + $portalAddr + '): ' + $(if ($null -ne $por -and $por) { '通 ✓' } elseif ($null -ne $por) { '不通 ✗' } else { '未测' }) }
+        if ($net) { $lines += ''; $lines += '结论: 已联网, 一切正常' }
+        elseif ($null -ne $por -and $por) { $lines += ''; $lines += '结论: 门户可达但上不了网 → 多半是账号密码不对或设备数已满, 核对后重新"一键安装"' }
+        else { $lines += ''; $lines += '结论: 未连上校园网 → 请先连接校园网 WiFi 或网线' }
+        [System.Windows.Forms.MessageBox]::Show(($lines -join "`r`n"), '网络诊断', 'OK', 'Information') | Out-Null
+    } catch { }
+})
+
+# ---- 暂停/恢复自动联网 (写标志文件, 无需管理员; 守护进程2秒内响应) ----
+$btnPause.Add_Click({
+    if ($form.IsDisposed) { return }
+    try {
+        if (Test-Path $pauseFlagPath) {
+            Remove-Item $pauseFlagPath -Force -ErrorAction SilentlyContinue
+            Log '✓ 已恢复自动联网：守护进程数秒内回到看护状态' 'ok'
+        } else {
+            if (-not (Test-Path $InstallDir)) { New-Item -ItemType Directory -Path $InstallDir -Force | Out-Null }
+            @{ PausedAt = (Get-Date -Format 'o') } | ConvertTo-Json | Set-Content -Path $pauseFlagPath -Encoding UTF8
+            Log '⏸ 已暂停自动联网：不再登录/抢回，12小时后自动恢复（防忘记）' 'warn'
+            Log '  随时点"恢复联网"结束暂停'
+        }
+        Update-PauseButton
+        Update-Chips
+    } catch { Log "✗ 操作失败: $($_.Exception.Message)" 'err' }
+})
+
+# ---- 一键卸载 (确认 → 提权运行 uninstall.ps1 → 报告结果) ----
+$btnUninstall.Add_Click({
+    if ($form.IsDisposed) { return }
+    if (-not $btnInstall.Enabled) { return }   # 安装进行中不允许卸载
+    $ans = [System.Windows.Forms.MessageBox]::Show(
+        "将彻底卸载 KMCC校园网无感连接：`n`n· 删除开机自动联网任务，守护进程立即停止`n· 删除全部程序文件与运行日志`n· 删除本机保存的账号密码配置 (config.json)`n`n确定要卸载吗？",
+        '确认卸载', 'YesNo', 'Warning')
+    if ($ans -ne [System.Windows.Forms.DialogResult]::Yes) { Log '已取消卸载'; return }
+    Start-Progress
+    try {
+        Set-Step 30 '正在卸载...'
+        Log '→ 正在卸载（请在弹出的管理员窗口点"是"）...'
+        $uScript = Join-Path $InstallDir 'uninstall.ps1'
+        if (-not (Test-Path $uScript)) {
+            Log '✗ 找不到卸载脚本：旧版本请先用新版覆盖安装一次，再点"一键卸载"' 'err'
+            return
+        }
+        try {
+            $p = Start-Process powershell.exe -Verb RunAs -PassThru -ArgumentList ('-NoProfile -ExecutionPolicy Bypass -File "' + $uScript + '" -Quiet -Dir "' + $InstallDir + '"')
+        } catch {
+            Log '✗ 已取消管理员授权（UAC 点了否），卸载中止' 'err'
+            return
+        }
+        while (-not $p.HasExited) {
+            [System.Windows.Forms.Application]::DoEvents()
+            if ($script:stepPct -lt 85) { Set-Step ($script:stepPct + 1) $null }
+            Start-Sleep -Milliseconds 150
+        }
+        if ($form.IsDisposed) { return }
+        if ($p.ExitCode -eq 0) {
+            Set-Step 100 '卸载完成 ✓'
+            Log '✓ 已彻底卸载：开机任务 / 守护进程 / 启动项 / 程序文件 / 账号密码配置 全部清除' 'ok'
+            Log '  感谢使用，再见！' 'ok'
+            [System.Windows.Forms.MessageBox]::Show('已彻底卸载完成，感谢使用！', '卸载完成', 'OK', 'Information') | Out-Null
+            $form.Close()
+        } else {
+            Log '✗ 卸载未完全成功，详情见 %TEMP%\kmcc-uninstall-log.txt' 'err'
+            Log '  可截图该日志内容反馈' 'warn'
+        }
+    } catch {
+        if (-not $form.IsDisposed) { Log "✗ 卸载出错: $($_.Exception.Message)" 'err' }
+    } finally {
+        if (-not $form.IsDisposed) {
+            Stop-Progress
+            Update-Chips   # 卸载结束后立即刷新状态胶囊
         }
     }
 })
 
 Log "欢迎使用 KMCC校园网无感连接 $AppVersion" 'info'
-Log '填好账号密码后点"一键安装"即可'
+Log '填好账号密码后点"一键安装"即可。顶部胶囊实时显示守护与网络状态, 点击可看详情'
 
 try { Add-Content $bootLog '4-before-show' } catch { }
 $form.WindowState = [System.Windows.Forms.FormWindowState]::Normal
@@ -707,7 +1208,45 @@ $form.Show()
 $form.Activate()
 $form.BringToFront()
 try { Add-Content $bootLog ('5-shown visible=' + $form.Visible) } catch { }
+
+# ---- 启动后: 大版本提示(0.9s) + 异步检查更新(1.5s) + 结果轮询定时器 ----
+$script:startupTimer = New-Object System.Windows.Forms.Timer
+$script:startupTimer.Interval = 900
+$script:startupTimer.Add_Tick({
+    $script:startupTimer.Stop()
+    if ($form.IsDisposed) { return }
+    Show-WhatIsNew
+    $script:updateTimer.Start()
+})
+$script:updateTimer = New-Object System.Windows.Forms.Timer
+$script:updateTimer.Interval = 1500
+$script:updateTimer.Add_Tick({
+    $script:updateTimer.Stop()
+    if ($form.IsDisposed) { return }
+    Start-UpdateCheck
+    $script:updatePollTimer.Start()
+})
+$script:updatePollTimer = New-Object System.Windows.Forms.Timer
+$script:updatePollTimer.Interval = 700
+$script:updatePollTimer.Add_Tick({
+    if ($form.IsDisposed) { $script:updatePollTimer.Stop(); return }
+    Test-UpdateResult
+    if ($script:updateDone) { $script:updatePollTimer.Stop() }
+})
+$script:startupTimer.Start()
+# 状态胶囊首刷 + 每 20 秒自动刷新 (静默, 不写日志)
+Update-Chips
+$script:chipTimer = New-Object System.Windows.Forms.Timer
+$script:chipTimer.Interval = 20000
+$script:chipTimer.Add_Tick({ Update-Chips })
+$script:chipTimer.Start()
 while ($form.Visible) {
-    [System.Windows.Forms.Application]::DoEvents()
-    Start-Sleep -Milliseconds 40
+    try {
+        [System.Windows.Forms.Application]::DoEvents()
+        Start-Sleep -Milliseconds 40
+    } catch {
+        try { Add-Content $bootLog ('loop-error: ' + $_.Exception.GetType().Name + ' ' + $_.Exception.Message) } catch { }
+        break
+    }
 }
+try { Add-Content $bootLog ('main-exit disposed=' + $form.IsDisposed + ' visible=' + $form.Visible) } catch { }
