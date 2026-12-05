@@ -536,7 +536,6 @@ $gwMissStreak = 0
 $nextWifiTry = [datetime]::MinValue
 $bootGraceUntil = (Get-Date).AddSeconds($Script:BootWaitSec)
 $nextWifiLog = [datetime]::MinValue
-$script:lastLoggedSsid = '__init__'
 $script:respectedUserWifi = $false
 $script:paused = $false
 $script:nextPauseCheck = [datetime]::MinValue
@@ -580,13 +579,11 @@ while ($true) {
         $needRefresh = $inBootGrace -or ((Get-Date) - $posCheckedAt).TotalSeconds -ge $Script:PosRefreshSec -or $gwMissStreak -ge 3
         if ($needRefresh) { Refresh-Position; $gwMissStreak = 0 }
 
-        # WiFi 状态持久化: 每 60s 检查当前 SSID, 变化才写盘(供下次开机决策)
+        # WiFi 状态持久化 + 存活心跳: 每 60 秒写一次 runtime-state.json
+        # (向导用"状态文件更新时间"判断守护是否活着, 无需管理员权限)
         if ((Get-Date) -ge $nextWifiLog) {
             $cur = Get-CurrentWifiSsid
-            if ($cur -ne $script:lastLoggedSsid) {
-                $script:lastLoggedSsid = $cur
-                Save-RuntimeState $cur
-            }
+            Save-RuntimeState $cur
             $nextWifiLog = (Get-Date).AddSeconds(60)
         }
 

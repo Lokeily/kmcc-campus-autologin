@@ -476,32 +476,46 @@ $cbCampus.Add_SelectedIndexChanged({
         $lblVer.Top      = (S 822)
         $form.Height     = (S 852)
     }
-    $btnCheck.Top = $lblLog.Top
-    $btnPause.Top = $lblLog.Top
-    $btnUninstall.Top = $lblLog.Top
+    $rowY = (S 552); if ($isOther) { $rowY = (S 636) }
+    foreach ($c in @($chipDaemon, $chipNet, $btnPause, $btnUninstall)) { try { $c.Top = $rowY } catch { } }
 })
 
 $btnInstall.Left = (S 26); $btnInstall.Top = (S 454); $btnInstall.Width = ($W - (S 52)); $btnInstall.Height = (S 48)
 
 $progress = New-Object System.Windows.Forms.ProgressBar
-$progress.Style = 'Marquee'
-$progress.MarqueeAnimationSpeed = 25
+$progress.Style = 'Blocks'
+$progress.Value = 0
 $progress.Left = (S 26); $progress.Top = (S 512); $progress.Width = ($W - (S 52)); $progress.Height = (S 8)
 $progress.Visible = $false
 $form.Controls.Add($progress)
 
+# 步骤化进度: 每个安装阶段推进百分比, 当前步骤写在安装按钮上, 让用户看得见装到哪一步
+function Set-Step([int]$pct, [string]$stepText) {
+    if ($form.IsDisposed) { return }
+    try {
+        $script:stepPct = [Math]::Min([Math]::Max(0, $pct), 100)
+        $progress.Value = $script:stepPct
+        if ($stepText) { $btnInstall.Text = $stepText }
+    } catch { }
+}
 function Start-Progress {
     if ($form.IsDisposed) { return }
-    $script:progress.Visible = $true
-    $script:btnInstall.Enabled = $false
+    $script:stepPct = 5
+    $progress.Value = 5
+    $progress.Visible = $true
+    $btnInstall.Text = '准备安装...'
+    $btnInstall.Enabled = $false
     # 安装期间锁定输入, 防止中途切换校区/改配置造成界面与实际配置不一致
-    foreach ($c in @($tbUser, $tbPwd, $cbCampus, $chkAlways, $tbOther, $btnCheck, $btnPause, $btnUninstall)) { try { $c.Enabled = $false } catch { } }
+    foreach ($c in @($tbUser, $tbPwd, $cbCampus, $chkAlways, $tbOther, $chipDaemon, $chipNet, $btnPause, $btnUninstall)) { try { $c.Enabled = $false } catch { } }
 }
 function Stop-Progress  {
     if ($form.IsDisposed) { return }
-    $script:progress.Visible = $false
-    $script:btnInstall.Enabled = $true
-    foreach ($c in @($tbUser, $tbPwd, $cbCampus, $chkAlways, $tbOther, $btnCheck, $btnPause, $btnUninstall)) { try { $c.Enabled = $true } catch { } }
+    $script:stepPct = 0
+    $progress.Value = 0
+    $progress.Visible = $false
+    $btnInstall.Text = '一 键 安 装'
+    $btnInstall.Enabled = $true
+    foreach ($c in @($tbUser, $tbPwd, $cbCampus, $chkAlways, $tbOther, $chipDaemon, $chipNet, $btnPause, $btnUninstall)) { try { $c.Enabled = $true } catch { } }
 }
 $btnInstall.FlatStyle = 'Flat'
 $btnInstall.FlatAppearance.BorderSize = 0
@@ -517,41 +531,156 @@ $form.Controls.Add($btnInstall)
 # 回车键 = 一键安装(填完账号密码直接回车即可), 按钮禁用时 Enter 自动失效
 $form.AcceptButton = $btnInstall
 
-# ---- 日志区 ----
-$lblLog = New-Object System.Windows.Forms.Label
-$lblLog.Text = '运行日志'
-$lblLog.Left = (S 30); $lblLog.Top = (S 552); $lblLog.Width = (S 70); $lblLog.Height = (S 30); $lblLog.TextAlign = 'MiddleLeft'
-$lblLog.Font = [System.Drawing.Font]::new($FF_UI, (FS 10), [System.Drawing.FontStyle]::Regular, [System.Drawing.GraphicsUnit]::Pixel)
-$lblLog.UseCompatibleTextRendering = $true
-$lblLog.ForeColor = $C_MUTED
-$form.Controls.Add($lblLog)
+# ---- 状态胶囊行 (守护 / 网络 / 暂停 / 卸载): 每20秒自动刷新, 点击胶囊弹出详情 ----
+$cGreenFg  = [System.Drawing.Color]::FromArgb(22, 120, 70)
+$cGreenBg  = [System.Drawing.Color]::FromArgb(226, 245, 233)
+$cOrangeFg = [System.Drawing.Color]::FromArgb(168, 100, 8)
+$cOrangeBg = [System.Drawing.Color]::FromArgb(255, 243, 219)
+$cRedFg    = [System.Drawing.Color]::FromArgb(190, 55, 55)
+$cRedBg    = [System.Drawing.Color]::FromArgb(255, 233, 233)
+$cGrayFg   = $C_MUTED
+$cGrayBg   = [System.Drawing.Color]::FromArgb(238, 240, 245)
+$cBlueFg   = [System.Drawing.Color]::FromArgb(0, 100, 190)
+$cBlueBg   = [System.Drawing.Color]::FromArgb(232, 240, 254)
 
-# ---- 状态/暂停/卸载按钮 (与"运行日志"同一行靠右; 卸载为红色以示破坏性) ----
-function New-LinkButton([string]$text, [System.Drawing.Color]$fore, [int]$rightOffset) {
-    $b = New-Object System.Windows.Forms.Button
-    $b.Text = $text
-    $b.FlatStyle = 'Flat'
-    $b.FlatAppearance.BorderSize = 0
-    $b.BackColor = $C_BG
-    $b.ForeColor = $fore
-    $b.Font = [System.Drawing.Font]::new($FF_UI, (FS 10), [System.Drawing.FontStyle]::Regular, [System.Drawing.GraphicsUnit]::Pixel)
-    $b.UseCompatibleTextRendering = $true
-    $b.Cursor = 'Hand'
-    $b.Size = New-Object System.Drawing.Size -ArgumentList ((S 85), (S 26))
-    $b.Top = $lblLog.Top
-    $b.Left = $W - (S 26) - (S 85) - $rightOffset
-    $b.TextAlign = 'MiddleRight'
-    $form.Controls.Add($b)
-    return $b
+function New-Chip([string]$text, [System.Drawing.Color]$fg, [System.Drawing.Color]$bg, [switch]$Outline) {
+    $c = New-Object System.Windows.Forms.Button
+    $c.Text = $text
+    $c.FlatStyle = 'Flat'
+    $c.FlatAppearance.BorderSize = $(if ($Outline) { 1 } else { 0 })
+    if ($Outline) { $c.FlatAppearance.BorderColor = $fg }
+    $c.BackColor = $bg
+    $c.ForeColor = $fg
+    $c.Font = [System.Drawing.Font]::new($FF_UI, (FS 10), $(if ($Outline) { [System.Drawing.FontStyle]::Bold } else { [System.Drawing.FontStyle]::Regular }), [System.Drawing.GraphicsUnit]::Pixel)
+    $c.UseCompatibleTextRendering = $true
+    $c.AutoSize = $true
+    $c.Cursor = 'Hand'
+    $c.Top = (S 552)
+    $form.Controls.Add($c)
+    Set-RoundRegion $c ([int]($c.Height / 2))
+    return $c
 }
-$btnCheck      = New-LinkButton '检查状态' $C_PRIMARY ((S 85) + (S 10) + (S 85) + (S 10))
-$btnPause      = New-LinkButton '暂停联网' $C_PRIMARY ((S 85) + (S 10))
-$btnUninstall  = New-LinkButton '一键卸载' ([System.Drawing.Color]::FromArgb(200, 60, 60)) 0
+$chipDaemon = New-Chip '守护 未安装' $cGrayFg $cGrayBg
+$chipNet    = New-Chip '网络 未知' $cGrayFg $cGrayBg
+$btnPause   = New-Chip '暂停联网' $cBlueFg $cBlueBg
+$btnUninstall = New-Chip '一键卸载' $cRedFg ([System.Drawing.Color]::White) -Outline
+
+# 心跳判活: runtime-state.json 由守护每 60 秒写一次, 7 分钟内有更新 = 守护活着 (免管理员, 绝对可靠)
+function Test-DaemonAlive {
+    try {
+        $sp = Join-Path $InstallDir 'runtime-state.json'
+        if (-not (Test-Path $sp)) { return $false }
+        $j = Get-Content $sp -Raw -Encoding UTF8 | ConvertFrom-Json
+        if (-not $j.UpdatedAt) { return $false }
+        return (((Get-Date) - [datetime]$j.UpdatedAt).TotalMinutes -lt 7)
+    } catch { return $false }
+}
+
+function Get-DaemonStatus {
+    $d = @{ Paused = (Test-Path $pauseFlagPath); Alive = (Test-DaemonAlive); Heartbeat = ''; TaskKnown = $false; TaskState = ''; LastRun = ''; LastResult = ''; LastTag = '' }
+    try {
+        $sp = Join-Path $InstallDir 'runtime-state.json'
+        if (Test-Path $sp) {
+            $j = Get-Content $sp -Raw -Encoding UTF8 | ConvertFrom-Json
+            if ($j.UpdatedAt) {
+                $min = [int]((Get-Date) - [datetime]$j.UpdatedAt).TotalMinutes
+                $d.Heartbeat = $(if ($min -le 0) { '刚刚' } else { "$min 分钟前" })
+            }
+        }
+    } catch { }
+    try {
+        $q = @(& schtasks.exe /Query /FO CSV /TN 'CampusAutoLogin' 2>$null)
+        if ($LASTEXITCODE -eq 0 -and $q.Count -ge 2) {
+            $d.TaskKnown = $true
+            try {
+                $row = ($q | ConvertFrom-Csv)[0]
+                $d.TaskState = [string]($row.PSObject.Properties | Select-Object -Index 3).Value
+            } catch { }
+        }
+    } catch { }
+    try {
+        $info = Get-ScheduledTaskInfo -TaskName 'CampusAutoLogin' -ErrorAction Stop
+        if ($info.LastRunTime -and $info.LastRunTime.Year -gt 2000) { $d.LastRun = $info.LastRunTime.ToString('MM-dd HH:mm') }
+        $d.LastResult = [string][int]$info.LastTaskResult
+        $r = [int]$info.LastTaskResult
+        $d.LastTag = $(if ($r -eq 0) { '(正常)' } elseif ($r -eq 267009) { '(运行中)' } else { '' })
+    } catch { }
+    return $d
+}
+
+function Test-NetQuick {
+    try {
+        $t = New-Object System.Net.Sockets.TcpClient
+        $i = $t.BeginConnect('223.5.5.5', 53, $null, $null)
+        $ok = $i.AsyncWaitHandle.WaitOne(700) -and $t.Connected
+        $t.Close()
+        return $ok
+    } catch { return $false }
+}
+
+function Test-PortalQuick {
+    try {
+        $cpath = Join-Path $InstallDir 'config.json'
+        if (-not (Test-Path $cpath)) { return $null }
+        $u = [Uri]([string]((Get-Content $cpath -Raw -Encoding UTF8 | ConvertFrom-Json).PortalUrl))
+        $t = New-Object System.Net.Sockets.TcpClient
+        $i = $t.BeginConnect($u.Host, $u.Port, $null, $null)
+        $ok = $i.AsyncWaitHandle.WaitOne(700) -and $t.Connected
+        $t.Close()
+        return $ok
+    } catch { return $null }
+}
+
+# 网络探测缓存 (供详情弹窗复用, 避免重复探测)
+$script:lastNetOk = $null
+$script:lastPortalOk = $null
+
+function Set-Chip([System.Windows.Forms.Button]$c, [string]$text, [System.Drawing.Color]$fg, [System.Drawing.Color]$bg) {
+    $c.Text = $text
+    $c.ForeColor = $fg
+    $c.BackColor = $bg
+    Set-RoundRegion $c ([int]($c.Height / 2))
+}
+
+function Reposition-Chips {
+    if ($form.IsDisposed) { return }
+    $btnUninstall.Left = $W - (S 26) - $btnUninstall.Width
+    $btnPause.Left = $btnUninstall.Left - (S 12) - $btnPause.Width
+    $chipNet.Left = $btnPause.Left - (S 12) - $chipNet.Width
+    $chipDaemon.Left = $chipNet.Left - (S 12) - $chipDaemon.Width
+}
+
+# 静默刷新两颗状态胶囊 (不写日志; 安装进行中跳过, 避免探测卡 UI)
+function Update-Chips {
+    if ($form.IsDisposed) { return }
+    if (-not $btnInstall.Enabled) { return }
+    try {
+        $d = Get-DaemonStatus
+        if ($d.Paused) { Set-Chip $chipDaemon '守护 已暂停' $cOrangeFg $cOrangeBg }
+        elseif ($d.Alive) { Set-Chip $chipDaemon '守护 运行中' $cGreenFg $cGreenBg }
+        elseif ($d.TaskKnown) { Set-Chip $chipDaemon '守护 未活动' $cOrangeFg $cOrangeBg }
+        else { Set-Chip $chipDaemon '守护 未安装' $cGrayFg $cGrayBg }
+
+        $script:lastNetOk = Test-NetQuick
+        if ($lastNetOk) {
+            Set-Chip $chipNet '网络 已连通' $cGreenFg $cGreenBg
+            $script:lastPortalOk = $null
+        } else {
+            $script:lastPortalOk = Test-PortalQuick
+            if ($null -eq $lastPortalOk) { Set-Chip $chipNet '网络 未知' $cGrayFg $cGrayBg }
+            elseif ($lastPortalOk) { Set-Chip $chipNet '网络 未认证' $cOrangeFg $cOrangeBg }
+            else { Set-Chip $chipNet '网络 不通' $cRedFg $cRedBg }
+        }
+        Update-PauseButton
+        Reposition-Chips
+    } catch { }
+}
 
 # 按当前标志文件刷新暂停按钮文字
 function Update-PauseButton {
     if ($form.IsDisposed) { return }
     try { $btnPause.Text = if (Test-Path $pauseFlagPath) { '恢复联网' } else { '暂停联网' } } catch { }
+    Reposition-Chips
 }
 
 $rtb = New-Object System.Windows.Forms.RichTextBox
@@ -627,6 +756,7 @@ $btnInstall.Add_Click({
             $preset = $presets[$cbCampus.SelectedIndex]
         }
         Log '开始安装' 'info'
+        Set-Step 10 '探测门户地址...'
 
         # 1. 门户: 其他=手填 > 预设 > 自动探测
         $portal = ''
@@ -654,6 +784,7 @@ $btnInstall.Add_Click({
         else { Log '· 未检测到无线连接（可能是有线网）' }
 
         # 3. 认证方式: 自动探测 > 预设
+        Set-Step 25 '识别认证参数...'
         Log '→ 正在识别认证方式 ...'
         $ap = Detect-AuthParams $portal
         if (-not $ap.Ok) {
@@ -679,6 +810,7 @@ $btnInstall.Add_Click({
         else { Log '· 未取到 IP，按门户可达判断' }
 
         # 5. 写配置
+        Set-Step 40 '写入配置...'
         if (-not (Test-Path $InstallDir)) { New-Item -ItemType Directory -Path $InstallDir -Force | Out-Null }
         $cfg = [ordered]@{
             SchoolName     = $preset.Name
@@ -702,6 +834,7 @@ $btnInstall.Add_Click({
         Log '✓ 配置已写入' 'ok'
 
         # 6. 安装自启
+        Set-Step 55 '等待管理员确认...'
         Log '→ 正在安装开机自启（请在弹出的管理员窗口点"是"）...'
         $setupTask = Join-Path $InstallDir 'setup-task.ps1'
         $isAdmin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
@@ -716,9 +849,10 @@ $btnInstall.Add_Click({
                 return
             }
         }
-        # 轮询等待提权脚本结束, 期间 DoEvents 保持界面响应(进度条持续流动)
+        # 轮询等待提权脚本结束, 期间 DoEvents 保持界面响应, 进度条 55%→85% 缓慢推进
         while (-not $p.HasExited) {
             [System.Windows.Forms.Application]::DoEvents()
+            if ($script:stepPct -lt 85) { Set-Step ($script:stepPct + 1) $null }
             Start-Sleep -Milliseconds 150
         }
         # 等待期间窗口可能已被用户关闭: 安装子进程会独立完成, 界面流程到此为止
@@ -729,7 +863,8 @@ $btnInstall.Add_Click({
             return
         }
 
-        # 7. 验证 (等待期用 DoEvents 保持界面响应, 进度条持续流动)
+        # 7. 验证 (等待期用 DoEvents 保持界面响应)
+        Set-Step 92 '验证联网...'
         Log '→ 正在验证联网 ...'
         for ($wv = 0; $wv -lt 50; $wv++) {
             [System.Windows.Forms.Application]::DoEvents()
@@ -743,6 +878,7 @@ $btnInstall.Add_Click({
             $tcp.Close()
         } catch { }
         if ($netOk) {
+            Set-Step 100 '安装完成 ✓'
             Log '✓ 安装完成，网络已连通' 'ok'
             Log '  提示: 以后修改密码后重新打开本软件一键安装即可, 配置自动保留' 'ok'
             Log '  掉线后约 0.45 秒自动重连，游戏不断线' 'ok'
@@ -780,37 +916,45 @@ $btnInstall.Add_Click({
     }
 })
 
-# ---- 检查运行状态 (读任务状态+守护日志, 无需管理员) ----
-$btnCheck.Add_Click({
+# ---- 守护胶囊点击: 弹出状态详情 (任务/心跳/上次运行/最近日志) ----
+$chipDaemon.Add_Click({
     if ($form.IsDisposed) { return }
     try {
-        Log '→ 正在检查运行状态 ...'
-        $t = Get-ScheduledTask -TaskName 'CampusAutoLogin' -ErrorAction SilentlyContinue
-        if ($null -eq $t) {
-            Log '· 开机任务: 未安装——填好账号密码点"一键安装"即可' 'warn'
-        } else {
-            Log ("✓ 开机任务存在: State=" + $t.State) 'ok'
-            if ($t.State -eq 'Running') { Log '✓ 守护进程运行中，校园网由它自动看护' 'ok' }
-            else { Log '· 守护进程当前未运行（开机时自动拉起；点"一键安装"可立即启动）' 'warn' }
-            try {
-                $info = Get-ScheduledTaskInfo -TaskName 'CampusAutoLogin' -ErrorAction Stop
-                $last = if ($info.LastRunTime -and $info.LastRunTime.Year -gt 2000) { $info.LastRunTime.ToString('MM-dd HH:mm') } else { '尚未运行过' }
-                $res = [int]$info.LastTaskResult
-                $tag = if ($res -eq 0) { '(正常)' } elseif ($res -eq 267009) { '(运行中)' } else { '(异常, 可截图反馈)' }
-                Log ('  上次运行: ' + $last + '   结果码: ' + $res + ' ' + $tag)
-            } catch { }
-        }
-        if (Test-Path $pauseFlagPath) {
-            Log '⚠ 当前处于【暂停】状态：不会自动联网；点"恢复自动联网"结束（12小时后也会自动恢复）' 'warn'
-        }
-        if (Test-Path $daemonLogPath) {
-            Log '--- 守护日志最近 3 行 ---'
-            Get-Content $daemonLogPath -Tail 3 -Encoding UTF8 | ForEach-Object { if ($_) { Log ('  ' + $_) } }
-        } else {
-            Log '· 暂无守护日志（安装后生成）'
-        }
-        Update-PauseButton
-    } catch { Log "✗ 状态检查失败: $($_.Exception.Message)" 'err' }
+        Update-Chips
+        $d = Get-DaemonStatus
+        $st = if ($d.Paused) { '已暂停 (点"恢复联网"结束, 12小时后自动恢复)' }
+              elseif ($d.Alive) { '运行中 ✓ (心跳: ' + $d.Heartbeat + ')' }
+              elseif ($d.TaskKnown) { '已注册但未活动 — 守护进程可能被手动关闭, 点"一键安装"重新启动' }
+              else { '未安装 — 填好账号密码点"一键安装"即可' }
+        $lines = @('● 运行状态: ' + $st)
+        $lines += '● 开机任务: ' + $(if ($d.TaskKnown) { '已注册' + $(if ($d.TaskState) { ' (状态: ' + $d.TaskState + ')' }) } else { '未注册' })
+        if ($d.LastRun) { $lines += '● 上次运行: ' + $d.LastRun + '   结果码: ' + $d.LastResult + ' ' + $d.LastTag }
+        $tail = Get-Content (Join-Path $InstallDir 'campus-autologin.log') -Tail 5 -Encoding UTF8 -ErrorAction SilentlyContinue
+        if ($tail) { $lines += ''; $lines += '—— 守护日志最近 5 行 ——'; $lines += @($tail) }
+        [System.Windows.Forms.MessageBox]::Show(($lines -join "`r`n"), '守护状态详情', 'OK', 'Information') | Out-Null
+    } catch { }
+})
+
+# ---- 网络胶囊点击: 弹出网络诊断 ----
+$chipNet.Add_Click({
+    if ($form.IsDisposed) { return }
+    try {
+        Update-Chips
+        $net = if ($null -ne $script:lastNetOk) { $lastNetOk } else { Test-NetQuick }
+        $por = $script:lastPortalOk
+        $portalAddr = ''
+        try {
+            $cpath = Join-Path $InstallDir 'config.json'
+            if (Test-Path $cpath) { $portalAddr = [string]((Get-Content $cpath -Raw -Encoding UTF8 | ConvertFrom-Json).PortalUrl) }
+        } catch { }
+        $lines = @()
+        $lines += '● 公网探测 (223.5.5.5:53): ' + $(if ($net) { '通 ✓' } else { '不通 ✗' })
+        if ($portalAddr) { $lines += '● 门户探测 (' + $portalAddr + '): ' + $(if ($null -ne $por -and $por) { '通 ✓' } elseif ($null -ne $por) { '不通 ✗' } else { '未测' }) }
+        if ($net) { $lines += ''; $lines += '结论: 已联网, 一切正常' }
+        elseif ($null -ne $por -and $por) { $lines += ''; $lines += '结论: 门户可达但上不了网 → 多半是账号密码不对或设备数已满, 核对后重新"一键安装"' }
+        else { $lines += ''; $lines += '结论: 未连上校园网 → 请先连接校园网 WiFi 或网线' }
+        [System.Windows.Forms.MessageBox]::Show(($lines -join "`r`n"), '网络诊断', 'OK', 'Information') | Out-Null
+    } catch { }
 })
 
 # ---- 暂停/恢复自动联网 (写标志文件, 无需管理员; 守护进程2秒内响应) ----
@@ -824,9 +968,10 @@ $btnPause.Add_Click({
             if (-not (Test-Path $InstallDir)) { New-Item -ItemType Directory -Path $InstallDir -Force | Out-Null }
             @{ PausedAt = (Get-Date -Format 'o') } | ConvertTo-Json | Set-Content -Path $pauseFlagPath -Encoding UTF8
             Log '⏸ 已暂停自动联网：不再登录/抢回，12小时后自动恢复（防忘记）' 'warn'
-            Log '  随时点"恢复自动联网"结束暂停'
+            Log '  随时点"恢复联网"结束暂停'
         }
         Update-PauseButton
+        Update-Chips
     } catch { Log "✗ 操作失败: $($_.Exception.Message)" 'err' }
 })
 
@@ -840,6 +985,7 @@ $btnUninstall.Add_Click({
     if ($ans -ne [System.Windows.Forms.DialogResult]::Yes) { Log '已取消卸载'; return }
     Start-Progress
     try {
+        Set-Step 30 '正在卸载...'
         Log '→ 正在卸载（请在弹出的管理员窗口点"是"）...'
         $uScript = Join-Path $InstallDir 'uninstall.ps1'
         if (-not (Test-Path $uScript)) {
@@ -854,10 +1000,12 @@ $btnUninstall.Add_Click({
         }
         while (-not $p.HasExited) {
             [System.Windows.Forms.Application]::DoEvents()
+            if ($script:stepPct -lt 85) { Set-Step ($script:stepPct + 1) $null }
             Start-Sleep -Milliseconds 150
         }
         if ($form.IsDisposed) { return }
         if ($p.ExitCode -eq 0) {
+            Set-Step 100 '卸载完成 ✓'
             Log '✓ 已彻底卸载：开机任务 / 守护进程 / 启动项 / 程序文件 / 账号密码配置 全部清除' 'ok'
             Log '  感谢使用，再见！' 'ok'
             [System.Windows.Forms.MessageBox]::Show('已彻底卸载完成，感谢使用！', '卸载完成', 'OK', 'Information') | Out-Null
@@ -874,16 +1022,7 @@ $btnUninstall.Add_Click({
 })
 
 Log "欢迎使用 KMCC校园网无感连接 $AppVersion" 'info'
-Log '填好账号密码后点"一键安装"即可'
-
-# ---- 打开即告知当前守护/暂停状态 (纯本地读取, 秒回) ----
-try {
-    $t0 = Get-ScheduledTask -TaskName 'CampusAutoLogin' -ErrorAction SilentlyContinue
-    if ($null -eq $t0) { Log '当前守护: 未安装——填好账号密码点"一键安装"即可' }
-    elseif ($t0.State -eq 'Running') { Log '当前守护: 运行中，校园网正在被自动看护' 'ok' }
-    else { Log '当前守护: 已安装但未运行（开机自动拉起，或点"一键安装"立即启动）' 'warn' }
-    if (Test-Path $pauseFlagPath) { Log '当前状态: 【暂停】中——不会自动联网，点"恢复自动联网"结束' 'warn' }
-} catch { }
+Log '填好账号密码后点"一键安装"即可。顶部胶囊实时显示守护与网络状态, 点击可看详情'
 
 try { Add-Content $bootLog '4-before-show' } catch { }
 $form.WindowState = [System.Windows.Forms.FormWindowState]::Normal
@@ -892,6 +1031,12 @@ $form.Show()
 $form.Activate()
 $form.BringToFront()
 try { Add-Content $bootLog ('5-shown visible=' + $form.Visible) } catch { }
+# 状态胶囊首刷 + 每 20 秒自动刷新 (静默, 不写日志)
+Update-Chips
+$script:chipTimer = New-Object System.Windows.Forms.Timer
+$script:chipTimer.Interval = 20000
+$script:chipTimer.Add_Tick({ Update-Chips })
+$script:chipTimer.Start()
 while ($form.Visible) {
     [System.Windows.Forms.Application]::DoEvents()
     Start-Sleep -Milliseconds 40
