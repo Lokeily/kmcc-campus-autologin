@@ -202,14 +202,18 @@ SourceFiles0=''' + TMP + '\\' + '''
 '''
 open(os.path.join(TMP, 'gui.sed'), 'w', encoding='utf-8').write(sed)
 
-subprocess.run(['C:\\Windows\\System32\\iexpress.exe', '/N', '/Q', os.path.join(TMP, 'gui.sed')], check=False)
-time.sleep(3)
+# 防坑: 先删旧 exe, 否则 iexpress 失败时会静默复制上一次的旧包(发布旧版本!)
 exe_tmp = os.path.join(TMP, 'campus_gui.exe')
 if os.path.exists(exe_tmp):
+    os.remove(exe_tmp)
+build_start = time.time()
+subprocess.run(['C:\\Windows\\System32\\iexpress.exe', '/N', '/Q', os.path.join(TMP, 'gui.sed')], check=False)
+time.sleep(3)
+if os.path.exists(exe_tmp) and os.path.getmtime(exe_tmp) >= build_start - 5:
     shutil.copy2(exe_tmp, os.path.join(OUT, u'KMCC校园网无感连接-安装版.exe'))
     print('EXE OK:', os.path.getsize(exe_tmp))
 else:
-    print('EXE FAILED (需要 Windows 自带的 iexpress.exe)')
+    print('EXE FAILED: iexpress 未生成新包(需要 Windows 自带 iexpress.exe), 请勿发布旧 dist!')
 
 print('BAT OK:', os.path.getsize(bat_path))
 print('ZIP OK:', os.path.getsize(zip_path))

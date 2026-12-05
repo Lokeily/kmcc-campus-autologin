@@ -693,6 +693,8 @@ while ($true) {
         }
     } catch {
         Write-Log "循环异常: $($_.Exception.Message)"
+        # 异常退避: 防止持续异常导致每秒数百次空转刷日志(长时间运行稳定性)
+        Start-Sleep -Seconds 2
     }
 }
 

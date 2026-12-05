@@ -32,7 +32,7 @@ public static class DpiAwareHelper {
 $cfgPath = Join-Path $InstallDir 'config.json'
 $pauseFlagPath = Join-Path $InstallDir 'pause.flag'
 $daemonLogPath = Join-Path $InstallDir 'campus-autologin.log'
-$AppVersion = 'v1.2.0'
+$AppVersion = 'v1.1.5'
 
 # ===== 缩放: 按屏幕可用空间自适应(目标占 82% 高), 限制在 0.85~1.25 之间 =====
 $script:DesignW = 520
@@ -722,6 +722,151 @@ $lblVer.ForeColor = $C_DIM
 $lblVer.TextAlign = 'MiddleCenter'
 $form.Controls.Add($lblVer)
 
+# ================= 版本更新 =================
+# 每次打开软件: 异步检查 GitHub Releases 最新版; 发现更新则提示并可一键更新
+# 首次运行某个版本: 弹窗展示该版本更新要点(大版本提示)
+$statePath = Join-Path $InstallDir 'ui-state.json'
+$updateRepo = 'Lokeily/kmcc-campus-autologin'
+
+function Get-UiState {
+    try {
+        if (Test-Path $statePath) { return (Get-Content $statePath -Raw -Encoding UTF8 | ConvertFrom-Json) }
+    } catch { }
+    return [pscustomobject]@{ LastSeenVersion = ''; SkippedVersion = '' }
+}
+function Save-UiState($st) {
+    try {
+        if (-not (Test-Path $InstallDir)) { New-Item -ItemType Directory -Path $InstallDir -Force | Out-Null }
+        $st | ConvertTo-Json | Set-Content -Path $statePath -Encoding UTF8
+    } catch { }
+}
+
+# 远程版本是否比本地新 (v1.1.5 vs v1.2.0 逐段数字比较)
+function Test-NewerVersion([string]$remote, [string]$local) {
+    try {
+        $r = @((($remote -replace '^[vV]', '') -split '[^0-9]+') | Where-Object { $_ -ne '' } | ForEach-Object { [int]$_ })
+        $l = @((($local  -replace '^[vV]', '') -split '[^0-9]+') | Where-Object { $_ -ne '' } | ForEach-Object { [int]$_ })
+        for ($i = 0; $i -lt [Math]::Max($r.Count, $l.Count); $i++) {
+            $rv = if ($i -lt $r.Count) { $r[$i] } else { 0 }
+            $lv = if ($i -lt $l.Count) { $l[$i] } else { 0 }
+            if ($rv -gt $lv) { return $true }
+            if ($rv -lt $lv) { return $false }
+        }
+    } catch { }
+    return $false
+}
+
+# 各版本更新要点(大版本首次运行展示)
+$changeLogs = @{
+    'v1.1.5' = @(
+        '💊 状态胶囊面板 — 守护 / 网络状态一目了然，点击可看详情',
+        '⏸ 暂停 / 恢复联网 — 一键让守护休息，12 小时后自动恢复',
+        '🧹 一键卸载 — 彻底清理任务、进程、文件和账号密码配置',
+        '🔇 更安静的启动 — 双击不再闪现控制台黑框',
+        '🛡 密码错误弹窗提醒 — 不再反复重试触发网关锁号',
+        '🔄 软件内自动检查更新 — 有新版本时一键升级'
+    )
+}
+
+# 首次运行当前版本: 展示更新要点
+function Show-WhatIsNew {
+    try {
+        $st = Get-UiState
+        if ([string]$st.LastSeenVersion -eq $AppVersion) { return }
+        $st.LastSeenVersion = $AppVersion
+        Save-UiState $st
+        if (-not $changeLogs.ContainsKey($AppVersion)) { return }
+        $body = ($changeLogs[$AppVersion] -join "`n")
+        [void][System.Windows.Forms.MessageBox]::Show(
+            "已更新到 $AppVersion`n`n本次更新内容：`n$body`n`n祝使用愉快！",
+            '欢迎使用 KMCC校园网无感连接', 'OK', 'Information')
+        Log "✨ 已更新到 $AppVersion（更新内容已展示）" 'ok'
+    } catch { }
+}
+
+# 异步检查更新(不阻塞界面; 失败静默, 不影响正常使用)
+$script:updateTask = $null
+$script:updateDone = $false
+function Start-UpdateCheck {
+    try {
+        [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
+        $wc = New-Object System.Net.WebClient
+        $wc.Headers.Add('User-Agent', 'KMCC-Updater')
+        $wc.Headers.Add('Accept', 'application/vnd.github+json')
+        $wc.Proxy = $null
+        # 关键: DownloadString 在 PS5.1 会按系统 GBK 解码 UTF-8 响应, 中文 release 内容变乱码导致 JSON 解析失败
+        #       改用 DownloadData 拿字节流, 显式 UTF-8 解码
+        $script:updateTask = $wc.DownloadDataTaskAsync("https://api.github.com/repos/$updateRepo/releases/latest")
+    } catch { $script:updateDone = $true }
+}
+
+# 由定时器轮询异步结果: 有新版则提示(每个版本只提示一次)
+function Test-UpdateResult {
+    if ($script:updateDone) { return }
+    if ($null -eq $script:updateTask) { return }
+    if (-not $script:updateTask.IsCompleted) { return }
+    $script:updateDone = $true
+    try {
+        $rel = [Text.Encoding]::UTF8.GetString($script:updateTask.Result) | ConvertFrom-Json
+        $tag = [string]$rel.tag_name
+        if (-not $tag) { return }
+        if (-not (Test-NewerVersion $tag $AppVersion)) {
+            Log "· 已是最新版本 $AppVersion" 'info'
+            return
+        }
+        $st = Get-UiState
+        if ([string]$st.SkippedVersion -eq $tag) { Log "· 发现新版本 $tag（已选择稍后更新）" 'warn'; return }
+        Log "🔔 发现新版本 $tag（当前 $AppVersion）" 'ok'
+        $note = [string]$rel.body
+        if ($note.Length -gt 500) { $note = $note.Substring(0, 500) + '…' }
+        $ans = [System.Windows.Forms.MessageBox]::Show(
+            "发现新版本 $tag（当前 $AppVersion）`n`n更新内容：`n$note`n`n立即更新？`n（将下载新版安装包并自动覆盖安装，账号密码与配置会保留）",
+            '发现新版本', 'YesNo', 'Question')
+        if ($ans -eq [System.Windows.Forms.DialogResult]::Yes) {
+            Invoke-SelfUpdate $tag
+        } else {
+            $st.SkippedVersion = $tag
+            Save-UiState $st
+            Log "· 已选择稍后更新到 $tag" 'info'
+        }
+    } catch {
+        Log '· 更新检查未完成（网络不可用，不影响正常使用）' 'info'
+    }
+}
+
+# 一键自更新: 下载固定 asset 名到 TEMP 并启动(新包会走覆盖安装流程)
+function Invoke-SelfUpdate([string]$tag) {
+    if ($form.IsDisposed) { return }
+    try {
+        $url = "https://github.com/$updateRepo/releases/latest/download/KMCC-Campus-AutoConnect.exe"
+        $tmp = Join-Path $env:TEMP 'KMCC_update_setup.exe'
+        Log "→ 正在下载 $tag 安装包 ..." 'info'
+        Set-Step 50 '下载新版本...'
+        Start-Progress
+        [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
+        $wc = New-Object System.Net.WebClient
+        $wc.Headers.Add('User-Agent', 'KMCC-Updater')
+        $wc.Proxy = $null
+        $dl = $wc.DownloadFileTaskAsync($url, $tmp)
+        while (-not $dl.IsCompleted) {
+            [System.Windows.Forms.Application]::DoEvents()
+            Start-Sleep -Milliseconds 120
+        }
+        if (-not $dl.IsCompleted -or -not (Test-Path $tmp) -or (Get-Item $tmp).Length -lt 100KB) {
+            Log '✗ 下载失败，请稍后重试或到 GitHub Releases 手动下载' 'err'
+            Stop-Progress
+            return
+        }
+        Log '✓ 下载完成，正在启动新版安装程序（覆盖安装，配置保留）...' 'ok'
+        Set-Step 100 '正在启动安装...'
+        Start-Process -FilePath $tmp
+        Start-Sleep -Milliseconds 800
+        if (-not $form.IsDisposed) { $form.Close() }
+    } catch {
+        if (-not $form.IsDisposed) { Log "✗ 更新失败: $($_.Exception.Message)" 'err'; Stop-Progress }
+    }
+}
+
 # ---- 日志函数 ----
 # 安全写入: 窗口/日志框已被关闭释放时直接跳过, 否则后台流程在 DoEvents 泵到关闭消息后
 # 继续对已 Dispose 的 RichTextBox 设置 SelectionStart 会触发 "无法访问已释放的对象" 崩溃
@@ -742,6 +887,13 @@ function Log([string]$msg, [string]$level) {
         $rtb.AppendText("$msg`r`n")
         $rtb.SelectionStart = $rtb.TextLength
         $rtb.ScrollToCaret()
+        # 日志行数上限: 超过 600 行截掉前段, 防止长时间运行内存增长/滚动变卡
+        if ($rtb.Lines.Count -gt 600) {
+            $keep = ($rtb.Lines | Select-Object -Last 400) -join "`r`n"
+            $rtb.Text = "[... 更早的日志已省略 ...]`r`n" + $keep
+            $rtb.SelectionStart = $rtb.TextLength
+            $rtb.ScrollToCaret()
+        }
         try { [System.Windows.Forms.Application]::DoEvents() } catch { }
     } catch { }
 }
@@ -1056,6 +1208,32 @@ $form.Show()
 $form.Activate()
 $form.BringToFront()
 try { Add-Content $bootLog ('5-shown visible=' + $form.Visible) } catch { }
+
+# ---- 启动后: 大版本提示(0.9s) + 异步检查更新(1.5s) + 结果轮询定时器 ----
+$script:startupTimer = New-Object System.Windows.Forms.Timer
+$script:startupTimer.Interval = 900
+$script:startupTimer.Add_Tick({
+    $script:startupTimer.Stop()
+    if ($form.IsDisposed) { return }
+    Show-WhatIsNew
+    $script:updateTimer.Start()
+})
+$script:updateTimer = New-Object System.Windows.Forms.Timer
+$script:updateTimer.Interval = 1500
+$script:updateTimer.Add_Tick({
+    $script:updateTimer.Stop()
+    if ($form.IsDisposed) { return }
+    Start-UpdateCheck
+    $script:updatePollTimer.Start()
+})
+$script:updatePollTimer = New-Object System.Windows.Forms.Timer
+$script:updatePollTimer.Interval = 700
+$script:updatePollTimer.Add_Tick({
+    if ($form.IsDisposed) { $script:updatePollTimer.Stop(); return }
+    Test-UpdateResult
+    if ($script:updateDone) { $script:updatePollTimer.Stop() }
+})
+$script:startupTimer.Start()
 # 状态胶囊首刷 + 每 20 秒自动刷新 (静默, 不写日志)
 Update-Chips
 $script:chipTimer = New-Object System.Windows.Forms.Timer
