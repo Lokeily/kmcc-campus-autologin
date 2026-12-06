@@ -223,6 +223,26 @@ function Get-LocalIPv4 {
     return $out
 }
 
+# 取已登录进桌面的交互用户名 (query user 优先; 环境无 query 时用 CIM 兜底)
+function Get-ActiveUserName {
+    try {
+        foreach ($line in @(query user 2>&1)) {
+            if ($line -match '^\s*>?(\S+)\s+\d+\s+\d+\s+\d+\s+(Active|活动)') { return $Matches[1] }
+        }
+    } catch { }
+    try {
+        $u = [string](Get-CimInstance Win32_ComputerSystem -ErrorAction Stop | Select-Object -ExpandProperty UserName)
+        if ($u) { return $u.Split('\')[-1] }
+    } catch { }
+    return $null
+}
+
+# 是否有人已登录进桌面(用户名拿不到时用 explorer 进程存在性兜底)
+function Test-UserDesktop {
+    if (Get-ActiveUserName) { return $true }
+    try { return (@(Get-Process explorer -ErrorAction SilentlyContinue).Count -gt 0) } catch { return $false }
+}
+
 # 账号/密码错误弹窗。返回 $true=提示已成功展示, $false=未能展示(调用方稍后重试)
 # 关键: 计划任务以 SYSTEM 运行在 session 0, 直接 MessageBox 用户根本看不到。
 #       若当前有交互登录用户, 用一次性交互计划任务(/IT)把弹窗投递到用户桌面(SYSTEM 创建任务无需密码);
@@ -251,12 +271,7 @@ function Show-ToastNotification([string]$title, [string]$msg, [string]$kind) {
         $cmd = 'powershell.exe -NoProfile -ExecutionPolicy Bypass -File "' + $tsArg + '" -RequestFile "' + $req + '"'
 
         # 只投递到"已输入密码进入桌面"的 Active 会话
-        $user = $null
-        try {
-            foreach ($line in @(query user 2>&1)) {
-                if ($line -match '^\s*>?(\S+)\s+\d+\s+\d+\s+\d+\s+(Active|活动)') { $user = $Matches[1]; break }
-            }
-        } catch { }
+        $user = Get-ActiveUserName
         if ($user) {
             try {
                 $runAt = (Get-Date).AddMinutes(1).ToString('HH:mm')
@@ -290,17 +305,26 @@ function Show-ToastNotification([string]$title, [string]$msg, [string]$kind) {
 
 function Flush-PendingToast {
     if ($null -eq $script:pendingToast) { return }
-    $active = $false
-    try {
-        foreach ($line in @(query user 2>&1)) {
-            if ($line -match '\s(Active|活动)\s') { $active = $true; break }
-        }
-    } catch { }
-    if (-not $active) { return }   # 还在登录界面/锁屏: 保留待发, 下次再试
+    if (-not (Test-UserDesktop)) { return }   # 还在登录界面/锁屏: 保留待发, 下次再试
     $pt = $script:pendingToast
+    if (-not (Show-ToastNotification $pt.Title $pt.Msg $pt.Kind)) {
+        # 推送失败(一次性任务创建受限等): 保留待发继续重试, 超过 20 次才放弃
+        $script:pendingToastTries = [int]$script:pendingToastTries + 1
+        if ($script:pendingToastTries -ge 20) {
+            $script:pendingToast = $null
+            Write-Log "[!] 状态提示多次推送失败, 放弃: $($pt.Title)"
+        }
+        return
+    }
     $script:pendingToast = $null
-$script:nextFlushToast = [datetime]::MinValue
-    [void](Show-ToastNotification $pt.Title $pt.Msg $pt.Kind)
+    $script:pendingToastTries = 0
+}
+
+# 排队发送提示: 用户已进桌面则立即推; 未登录则挂起到登录后(Flush-PendingToast 负责重试)
+function Queue-Toast([string]$title, [string]$msg, [string]$kind) {
+    if (Show-ToastNotification $title $msg $kind) { return }
+    $script:pendingToast = @{ Title = $title; Msg = $msg; Kind = $kind }
+    Write-Log "[*] 提示待用户登录进桌面后推送: $title"
 }
 
 function Show-CredentialAlert([string]$msga) {
@@ -636,6 +660,10 @@ $script:statGrabSum = 0
 $script:statGrabN = 0
 $script:bootToastShown = $false
 $script:pendingToast = $null
+$script:pendingToastTries = 0
+$script:nextFlushToast = [datetime]::MinValue
+# 守护启动瞬间是否已有用户登录(重载/重装场景): 有则不打扰, 不推开机连接提示
+$script:sessionAtStart = Test-UserDesktop
 $script:credAlerted = $false
 $Script:LastDenyKind = $null
 $Script:LastMsga = ''
@@ -793,8 +821,9 @@ while ($true) {
             $script:statGrabN++
             $consecutiveFails = 0
             $wasOnline = $true
-            # 开机后首次连接成功: 推送带用时的成功提示(只推一次, 避免频繁打扰)
-            if (-not $script:bootToastShown -and (Get-Date) -lt $bootGraceUntil.AddMinutes(2)) {
+            # 本次守护启动后首次连接成功: 推送带用时的成功提示(每进程仅一次, 避免频繁打扰)
+            # 用户进桌面后由 Flush-PendingToast 真正弹出; 若守护启动时已登录(重载/重装)则不打扰
+            if (-not $script:bootToastShown -and -not $script:sessionAtStart) {
                 $script:bootToastShown = $true
                 # 不直接弹: 开机时用户可能还没进桌面, 放进待发队列等登录后推送
                 $script:pendingToast = @{ Title = '校园网已连接 ✓'; Msg = "认证成功，网络已就绪 · 用时 ${grabMs}ms"; Kind = 'ok' }
@@ -807,8 +836,8 @@ while ($true) {
                 if (-not $script:credAlerted) {
                     Write-Log "[!] 账号或密码错误(msga=$($Script:LastMsga)), 自动登录暂停 ${Script:CredBackoffSec}s, 请在设置界面修正后保存"
                     if (Show-CredentialAlert $Script:LastMsga) { $script:credAlerted = $true }
-                    # 同时推送状态提示(若弹窗因会话原因未送达, toast 是第二道提示)
-                    Show-ToastNotification '账号或密码错误' "网关已拒绝认证，自动登录已暂停 · 请打开软件核对账号密码后重新一键安装" 'err' 
+                    # 同时排队状态提示(若弹窗因会话原因未送达, toast 是第二道提示; 未登录则等登录后推送)
+                    Queue-Toast '账号或密码错误' "网关已拒绝认证，自动登录已暂停 · 请打开软件核对账号密码后重新一键安装" 'err'
                 } else {
                     Write-Log "账号或密码错误未修正, 继续等待 (第 $consecutiveFails 次)"
                 }
@@ -825,7 +854,7 @@ while ($true) {
                 # 连续失败 3 次以上: 推送一次连接异常提示(告知可能原因与操作)
                 if ($consecutiveFails -eq 3) {
                     $hint = if ($Script:LastDenyKind -eq 'gateway') { '网关拒绝了登录（可能设备数已满或账号异常）' } else { '网络连接异常，请确认已连接校园网 WiFi 或网线' }
-                    Show-ToastNotification '校园网连接失败' "$hint · 程序仍在自动重试，也可打开软件查看诊断" 'warn'
+                    Queue-Toast '校园网连接失败' "$hint · 程序仍在自动重试，也可打开软件查看诊断" 'warn'
                 }
                 Start-Sleep -Seconds $backoff
             }

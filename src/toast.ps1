@@ -35,9 +35,41 @@ if (-not $Title) { $Title = '校园网已连接' }
 Add-Type -AssemblyName System.Windows.Forms
 Add-Type -AssemblyName System.Drawing
 
-# 不声明 DPI 感知: 与安装向导一致, 由 Windows 统一缩放
-# (若声明 DPI aware, WorkingArea 与窗口渲染坐标系不一致, 会导致弹窗定位到屏幕外)
-$dpi = 1.0
+# 不抢焦点窗口: ShowWithoutActivation + WS_EX_NOACTIVATE (弹出时不打断用户正在做的事)
+Add-Type -TypeDefinition @'
+using System;
+using System.Windows.Forms;
+public class KmccToastForm : Form {
+    protected override bool ShowWithoutActivation { get { return true; } }
+    protected override CreateParams CreateParams {
+        get { var cp = base.CreateParams; cp.ExStyle |= 0x08000000; return cp; }
+    }
+}
+'@ -ReferencedAssemblies System.Windows.Forms, System.Drawing | Out-Null
+
+# 单实例: 已有 Toast 在显示则静默退出, 避免叠窗
+$createdNew = $false
+$mtx = New-Object System.Threading.Mutex($true, 'Local\KMCC_Toast_SingleInstance', [ref]$createdNew)
+if (-not $createdNew) { exit 0 }
+
+# DPI 感知: 使用全物理像素坐标, 避免 WorkingArea 与窗口渲染坐标系不一致
+# (不感知 DPI 时任务栏上方定位会偏移, 卡片压住任务栏)
+Add-Type -TypeDefinition @'
+using System;
+using System.Runtime.InteropServices;
+public class KmccDpi {
+    [DllImport("user32.dll")] public static extern bool SetProcessDPIAware();
+    [DllImport("user32.dll")] public static extern uint GetDpiForSystem();
+}
+'@ | Out-Null
+[void][KmccDpi]::SetProcessDPIAware()
+$sysDpi = 96
+try {
+    $sysDpi = [int][KmccDpi]::GetDpiForSystem()
+    if ($sysDpi -lt 96) { $sysDpi = 96 }
+    if ($sysDpi -gt 384) { $sysDpi = 384 }
+} catch { }
+$dpi = $sysDpi / 96.0
 function S([double]$v) { return [int][Math]::Round($v * $dpi) }
 
 # ---- 配色 ----
@@ -56,7 +88,7 @@ $H = S 118
 $radius = S 14
 
 # ---- 窗体 ----
-$form = New-Object System.Windows.Forms.Form
+$form = New-Object KmccToastForm
 $form.Text = $Title
 $form.FormBorderStyle = 'None'
 $form.StartPosition = 'Manual'
@@ -67,7 +99,7 @@ $form.Width = $W
 $form.Height = $H
 $form.AutoScaleMode = [System.Windows.Forms.AutoScaleMode]::None
 $form.DoubleBuffered = $true
-$form.Opacity = 0.97
+$form.Opacity = 0
 
 # 圆角区域
 function Set-Round($ctrl, [int]$r) {
@@ -139,7 +171,7 @@ $startTop  = $wa.Bottom + (S 8)
 $form.Left = $wa.Right - $W - (S 18)
 $form.Top  = $startTop
 
-# ---- 升起动画: ease-out cubic, 约 480ms ----
+# ---- 升起动画: ease-out cubic, 约 480ms (同步淡入 0 -> 0.97) ----
 $steps = 30
 $script:animStep = 0
 $anim = New-Object System.Windows.Forms.Timer
@@ -149,7 +181,8 @@ $anim.Add_Tick({
     $p = [Math]::Min(1.0, $script:animStep / $steps)
     $eased = 1.0 - [Math]::Pow(1.0 - $p, 3)
     $form.Top = [int]($startTop - ($startTop - $targetTop) * $eased)
-    if ($p -ge 1.0) { $anim.Stop(); $form.Top = $targetTop }
+    $form.Opacity = [Math]::Min(0.97, 0.1 + 0.87 * $eased)
+    if ($p -ge 1.0) { $anim.Stop(); $form.Top = $targetTop; $form.Opacity = 0.97 }
 })
 
 # ---- 进度条递减(显示剩余时间) ----
