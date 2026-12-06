@@ -21,6 +21,22 @@ $cfgPath = Join-Path $PSScriptRoot 'config.json'
 $script:cfg = $null
 $script:cfgStamp = $null
 
+# 密码解密: config.json 中密码以 'dpapi:' 前缀存储(LocalMachine 作用域, 绑定本机)
+# 旧版明文密码无前缀, 原样返回(向后兼容); 解密失败(换了电脑/损坏)返回空 -> 提示重新输入
+function ConvertFrom-StoredPassword([string]$raw) {
+    if ([string]::IsNullOrEmpty($raw)) { return '' }
+    if (-not $raw.StartsWith('dpapi:')) { return $raw }
+    try {
+        Add-Type -AssemblyName System.Security -ErrorAction SilentlyContinue
+        $bytes = [Convert]::FromBase64String($raw.Substring(6))
+        $dec = [System.Security.Cryptography.ProtectedData]::Unprotect($bytes, $null, [System.Security.Cryptography.DataProtectionScope]::LocalMachine)
+        return [Text.Encoding]::UTF8.GetString($dec)
+    } catch {
+        Write-Log '[!] 密码无法解密(配置来自其他电脑或已损坏), 请在向导中重新输入密码'
+        return ''
+    }
+}
+
 function Write-Log {
     param([string]$Message)
     try {
@@ -76,7 +92,7 @@ function Import-Config {
         $new.PortalUrl      = [string](Get-Cfg 'PortalUrl' 'http://172.26.3.3/0.htm')
         $new.Username       = [string](Get-Cfg 'Account' '')
         $new.AccountSuffix  = [string](Get-Cfg 'AccountSuffix' '')   # 个别学校账号需后缀(如 ,0)
-        $new.Password       = [string](Get-Cfg 'Password' '')
+        $new.Password       = ConvertFrom-StoredPassword ([string](Get-Cfg 'Password' ''))
         $new.PasswordMode   = ([string](Get-Cfg 'PasswordMode' 'md5')).ToLowerInvariant()
         $new.AuthPid        = [string](Get-Cfg 'AuthPid' '2')
         $new.Calg           = [string](Get-Cfg 'Calg' '12345678')
@@ -211,6 +227,82 @@ function Get-LocalIPv4 {
 # 关键: 计划任务以 SYSTEM 运行在 session 0, 直接 MessageBox 用户根本看不到。
 #       若当前有交互登录用户, 用一次性交互计划任务(/IT)把弹窗投递到用户桌面(SYSTEM 创建任务无需密码);
 #       投递失败或无人登录则退回直接 MessageBox(主程序被手动交互运行时可见), 再失败返回 $false。
+# 连接状态提示(toast): 右下角缓慢升起, 10秒自动关, 点击可关
+# 参数经 base64 编码避免引号转义; 通过一次性交互任务(/IT)投递到已登录用户桌面
+# 连接状态提示(toast): 右下角缓慢升起, 10秒自动关, 点击可关
+# 提示内容写入 JSON 请求文件, 启动命令为纯 ASCII — 彻底避开跨会话中文参数编码问题
+function Show-ToastNotification([string]$title, [string]$msg, [string]$kind) {
+    try {
+        $ts = Join-Path $PSScriptRoot 'toast.ps1'
+        if (-not (Test-Path $ts)) { return $false }
+        $req = Join-Path $PSScriptRoot 'toast-request.json'
+        @{ Title = $title; Message = $msg; Kind = $kind; DurationMs = 10000 } |
+            ConvertTo-Json -Compress | Set-Content -Path $req -Encoding UTF8
+        # 纯 ASCII 命令行: 路径无中文时直接传; 有中文则用短 8.3 路径
+        $tsArg = $ts
+        if ($ts -match '[^\x00-\x7F]') {
+            $short = $ts
+            try {
+                $fso = New-Object -ComObject Scripting.FileSystemObject
+                $short = $fso.GetFile($ts).ShortPath
+            } catch { }
+            $tsArg = $short
+        }
+        $cmd = 'powershell.exe -NoProfile -ExecutionPolicy Bypass -File "' + $tsArg + '" -RequestFile "' + $req + '"'
+
+        # 只投递到"已输入密码进入桌面"的 Active 会话
+        $user = $null
+        try {
+            foreach ($line in @(query user 2>&1)) {
+                if ($line -match '^\s*>?(\S+)\s+\d+\s+\d+\s+\d+\s+(Active|活动)') { $user = $Matches[1]; break }
+            }
+        } catch { }
+        if ($user) {
+            try {
+                $runAt = (Get-Date).AddMinutes(1).ToString('HH:mm')
+                $null = & schtasks.exe /Create /F /TN 'CampusAutoLogin_Toast' /SC ONCE /ST $runAt /RU $user /IT /TR "$cmd" 2>&1
+                if ($LASTEXITCODE -eq 0) {
+                    $null = & schtasks.exe /Run /TN 'CampusAutoLogin_Toast' 2>&1
+                    Start-Sleep -Milliseconds 1500
+                    $null = & schtasks.exe /Delete /F /TN 'CampusAutoLogin_Toast' 2>&1
+                    Write-Log "[*] 已推送连接状态提示: $title"
+                    return $true
+                }
+            } catch { }
+        }
+        # 兜底: 当前进程本身就在交互会话(非 SYSTEM)时直接弹
+        try {
+            if ([System.Diagnostics.Process]::GetCurrentProcess().SessionId -gt 0) {
+                $psi = New-Object System.Diagnostics.ProcessStartInfo
+                $psi.FileName = 'powershell.exe'
+                $psi.Arguments = '-NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File "' + $ts + '" -RequestFile "' + $req + '"'
+                $psi.UseShellExecute = $false
+                $psi.CreateNoWindow = $true
+                [void][System.Diagnostics.Process]::Start($psi)
+                Write-Log "[*] 已在当前交互会话推送提示: $title"
+                return $true
+            }
+        } catch { }
+        Write-Log "· 尚无用户登录进桌面, 提示延后: $title"
+        return $false
+    } catch { return $false }
+}
+
+function Flush-PendingToast {
+    if ($null -eq $script:pendingToast) { return }
+    $active = $false
+    try {
+        foreach ($line in @(query user 2>&1)) {
+            if ($line -match '\s(Active|活动)\s') { $active = $true; break }
+        }
+    } catch { }
+    if (-not $active) { return }   # 还在登录界面/锁屏: 保留待发, 下次再试
+    $pt = $script:pendingToast
+    $script:pendingToast = $null
+$script:nextFlushToast = [datetime]::MinValue
+    [void](Show-ToastNotification $pt.Title $pt.Msg $pt.Kind)
+}
+
 function Show-CredentialAlert([string]$msga) {
     # msga 经 base64 传递给弹窗进程, 避免任何引号转义问题
     $b64msg = [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes([string]$msga))
@@ -332,11 +424,12 @@ function Test-TcpOnce([string]$hostName) {
 function Test-FastOnline {
     $list = @($Script:ProbeHosts | Where-Object { $_ })
     if ($list.Count -eq 0) { return $false }
-    if (Test-TcpOnce ([string]$list[0])) { return $true }
-    if ($list.Count -eq 1) { return $false }
+    if ($list.Count -eq 1) { return (Test-TcpOnce ([string]$list[0])) }
 
+    # 全部目标并发探测(此前主目标串行优先: 主目标挂掉要白等 500ms 才测备目标, 最坏 1s 才判掉线)
+    # 并发后最坏 500ms; 正常时同样毫秒级返回最快目标, 无副作用
     $jobs = @()
-    foreach ($h in ($list | Select-Object -Skip 1)) {
+    foreach ($h in $list) {
         try {
             $c = New-Object System.Net.Sockets.TcpClient
             $ia = $c.BeginConnect([string]$h, $Script:ProbePort, $null, $null)
@@ -390,8 +483,15 @@ function Get-CurrentWifiSsid {
 # 运行状态持久化: 供下次开机做网络决策(关机前连的什么, 开机就尊重什么)
 function Save-RuntimeState([string]$ssid) {
     try {
-        @{ LastWifiSsid = $ssid; UpdatedAt = (Get-Date -Format 'yyyy-MM-dd HH:mm:ss') } |
-            ConvertTo-Json -Compress | Set-Content -Path $Script:StatePath -Encoding UTF8
+        $avg = 0
+        if ($script:statGrabN -gt 0) { $avg = [int]($script:statGrabSum / $script:statGrabN) }
+        @{
+            LastWifiSsid = $ssid
+            UpdatedAt    = (Get-Date -Format 'yyyy-MM-dd HH:mm:ss')
+            DropsToday   = [int]$script:statDrops
+            AvgGrabMs    = $avg
+            StatsDay     = (Get-Date -Format 'yyyy-MM-dd')
+        } | ConvertTo-Json -Compress | Set-Content -Path $Script:StatePath -Encoding UTF8
     } catch { }
 }
 function Get-LastWifiSsid {
@@ -441,8 +541,10 @@ function Invoke-CampusLogin([switch]$Quick) {
         $req.ContentType = 'application/x-www-form-urlencoded'
         $req.Referer = $Script:PortalUrl
         $req.UserAgent = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)'
-        $req.Timeout = 8000
-        $req.ReadWriteTimeout = 8000
+        # 抢回模式(Quick)门户响应通常 <100ms, 3s 足够; 缩短超时让极端情况抢回更快返回
+        $loginTimeout = if ($Quick) { 3000 } else { 8000 }
+        $req.Timeout = $loginTimeout
+        $req.ReadWriteTimeout = $loginTimeout
         $req.Proxy = $null
         $req.KeepAlive = $false
         $bytes = [System.Text.Encoding]::ASCII.GetBytes($body)
@@ -527,6 +629,13 @@ Refresh-Position
 
 $consecutiveFails = 0
 $script:fpMissStreak = 0
+# 掉线统计(今日): 掉线次数 / 抢回总耗时 / 抢回次数; 跨天自动归零
+$script:statDay = (Get-Date).Date
+$script:statDrops = 0
+$script:statGrabSum = 0
+$script:statGrabN = 0
+$script:bootToastShown = $false
+$script:pendingToast = $null
 $script:credAlerted = $false
 $Script:LastDenyKind = $null
 $Script:LastMsga = ''
@@ -558,6 +667,12 @@ while ($true) {
             $cur = Get-CurrentWifiSsid
             Save-RuntimeState $cur
             $nextWifiLog = (Get-Date).AddSeconds(60)
+        }
+
+        # 待发状态提示: 用户进入桌面后推送(每 5 秒检查一次)
+        if ((Get-Date) -ge $script:nextFlushToast) {
+            $script:nextFlushToast = (Get-Date).AddSeconds(5)
+            Flush-PendingToast
         }
 
         # 暂停开关: 向导写入 pause.flag 后不登录不抢回; 12小时自动恢复(防学生忘记恢复导致断网)
@@ -670,9 +785,21 @@ while ($true) {
             }
         }
         if ($success) {
-            Write-Log "抢回成功 (耗时 $([int]$swGrab.ElapsedMilliseconds)ms)"
+            $grabMs = [int]$swGrab.ElapsedMilliseconds
+            Write-Log "抢回成功 (耗时 ${grabMs}ms)"
+            if ((Get-Date).Date -ne $script:statDay) { $script:statDay = (Get-Date).Date; $script:statDrops = 0; $script:statGrabSum = 0; $script:statGrabN = 0 }
+            $script:statDrops++
+            $script:statGrabSum += $grabMs
+            $script:statGrabN++
             $consecutiveFails = 0
             $wasOnline = $true
+            # 开机后首次连接成功: 推送带用时的成功提示(只推一次, 避免频繁打扰)
+            if (-not $script:bootToastShown -and (Get-Date) -lt $bootGraceUntil.AddMinutes(2)) {
+                $script:bootToastShown = $true
+                # 不直接弹: 开机时用户可能还没进桌面, 放进待发队列等登录后推送
+                $script:pendingToast = @{ Title = '校园网已连接 ✓'; Msg = "认证成功，网络已就绪 · 用时 ${grabMs}ms"; Kind = 'ok' }
+                Write-Log "[*] 连接成功(用时 ${grabMs}ms), 待用户登录进桌面后推送状态提示"
+            }
         } else {
             $consecutiveFails++
             if ($Script:LastDenyKind -eq 'credential') {
@@ -680,14 +807,26 @@ while ($true) {
                 if (-not $script:credAlerted) {
                     Write-Log "[!] 账号或密码错误(msga=$($Script:LastMsga)), 自动登录暂停 ${Script:CredBackoffSec}s, 请在设置界面修正后保存"
                     if (Show-CredentialAlert $Script:LastMsga) { $script:credAlerted = $true }
+                    # 同时推送状态提示(若弹窗因会话原因未送达, toast 是第二道提示)
+                    Show-ToastNotification '账号或密码错误' "网关已拒绝认证，自动登录已暂停 · 请打开软件核对账号密码后重新一键安装" 'err' 
                 } else {
                     Write-Log "账号或密码错误未修正, 继续等待 (第 $consecutiveFails 次)"
                 }
-                Start-Sleep -Seconds $Script:CredBackoffSec
+                # 分段等待: 用户改完密码保存后立即生效, 不必等满整个退避期
+                $waitUntil = (Get-Date).AddSeconds($Script:CredBackoffSec)
+                while ((Get-Date) -lt $waitUntil) {
+                    Start-Sleep -Seconds 1
+                    if (Test-ConfigChanged) { break }   # 配置已更新 -> 立即用新密码重试
+                }
             } else {
                 # 网络波动/网关临时拒绝: 原退避策略
                 $backoff = [Math]::Min($Script:BackoffBase * $consecutiveFails, $Script:BackoffMax)
                 Write-Log "连续 $consecutiveFails 次抢回失败[$(if($Script:LastDenyKind){$Script:LastDenyKind}else{'网络'})](名额可能被占)，退避 ${backoff}s"
+                # 连续失败 3 次以上: 推送一次连接异常提示(告知可能原因与操作)
+                if ($consecutiveFails -eq 3) {
+                    $hint = if ($Script:LastDenyKind -eq 'gateway') { '网关拒绝了登录（可能设备数已满或账号异常）' } else { '网络连接异常，请确认已连接校园网 WiFi 或网线' }
+                    Show-ToastNotification '校园网连接失败' "$hint · 程序仍在自动重试，也可打开软件查看诊断" 'warn'
+                }
                 Start-Sleep -Seconds $backoff
             }
         }

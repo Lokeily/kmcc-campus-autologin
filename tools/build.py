@@ -12,15 +12,13 @@ SRC  = os.path.join(ROOT, 'src')
 OUT  = os.path.join(ROOT, 'dist')
 TMP  = os.path.join(os.environ.get('TEMP', '.'), 'pkgbuild')
 
+# 发布包只保留运行必需组件(命令行向导/调试工具不再打包, 源码仍在仓库)
 CORE = [
     'campus-autologin.ps1',
-    'setup-wizard.ps1', 'setup-wizard.bat',
     'setup-task.ps1',
     'uninstall.ps1',
     'elevate.ps1', 'install-admin.bat',
-    'reload.ps1', 'reload.bat',
-    'check-status.ps1', 'check-status.bat',
-    'ui-wizard.ps1',
+    'ui-wizard.ps1', 'toast.ps1',
     u'使用说明.txt',
 ]
 

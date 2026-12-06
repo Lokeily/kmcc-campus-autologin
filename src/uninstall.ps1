@@ -36,7 +36,7 @@ if (-not $isAdmin) {
 }
 
 # 1) 删除计划任务 (主任务 + 密码提示一次性任务)
-foreach ($tn in @('CampusAutoLogin', 'CampusAutoLogin_CredAlert')) {
+foreach ($tn in @('CampusAutoLogin', 'CampusAutoLogin_CredAlert', 'CampusAutoLogin_Toast')) {
     $t = Get-ScheduledTask -TaskName $tn -ErrorAction SilentlyContinue
     if ($t) {
         Unregister-ScheduledTask -TaskName $tn -Confirm:$false -ErrorAction SilentlyContinue

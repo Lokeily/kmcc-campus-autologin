@@ -69,6 +69,15 @@ if ($oldProcs.Count -gt 0) {
         foreach ($s in $still) { try { Stop-Process -Id $s.ProcessId -Force -ErrorAction SilentlyContinue } catch { } }
     }
     if ($gone) { Log '[*] 旧进程已全部退出' } else { Log '[!] 仍有旧进程残留' }
+
+# 清理旧版遗留的冗余组件(命令行向导/调试工具, 新发布包不再包含)
+$obsolete = @('setup-wizard.ps1','setup-wizard.bat','reload.ps1','reload.bat','check-status.ps1','check-status.bat')
+$removedN = 0
+foreach ($f in $obsolete) {
+    $fp = Join-Path $dir $f
+    if (Test-Path $fp) { Remove-Item $fp -Force -ErrorAction SilentlyContinue; if (-not (Test-Path $fp)) { $removedN++ } }
+}
+if ($removedN -gt 0) { Log "[*] 已清理旧版冗余组件 $removedN 个" }
 } else {
     Log '[*] 无残留守护进程'
 }

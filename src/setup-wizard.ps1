@@ -206,7 +206,14 @@ Hr
 $cfg = [ordered]@{
     PortalUrl      = $portal
     Account        = $acct
-    Password       = $pwd
+    Password       = $(
+        try {
+            Add-Type -AssemblyName System.Security -ErrorAction SilentlyContinue
+            $b = [Text.Encoding]::UTF8.GetBytes($pwd)
+            $e = [System.Security.Cryptography.ProtectedData]::Protect($b, $null, [System.Security.Cryptography.DataProtectionScope]::LocalMachine)
+            'dpapi:' + [Convert]::ToBase64String($e)
+        } catch { $pwd }
+    )
     PasswordMode   = $ap.Mode
     AuthPid        = $ap.Pid
     Calg           = $ap.Calg

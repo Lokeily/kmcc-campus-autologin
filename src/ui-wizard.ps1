@@ -80,6 +80,27 @@ $presets = @(
     }
 )
 # ================= 自动检测 =================
+# 密码加解密(DPAPI LocalMachine: 绑定本机, 配置文件被拷走也无法解密)
+function Protect-Pwd([string]$plain) {
+    try {
+        Add-Type -AssemblyName System.Security -ErrorAction SilentlyContinue
+        if ([string]::IsNullOrEmpty($plain)) { return '' }
+        $bytes = [Text.Encoding]::UTF8.GetBytes($plain)
+        $enc = [System.Security.Cryptography.ProtectedData]::Protect($bytes, $null, [System.Security.Cryptography.DataProtectionScope]::LocalMachine)
+        return 'dpapi:' + [Convert]::ToBase64String($enc)
+    } catch { return $plain }
+}
+function Unprotect-Pwd([string]$raw) {
+    if ([string]::IsNullOrEmpty($raw)) { return '' }
+    if (-not $raw.StartsWith('dpapi:')) { return $raw }   # 旧版明文
+    try {
+        Add-Type -AssemblyName System.Security -ErrorAction SilentlyContinue
+        $bytes = [Convert]::FromBase64String($raw.Substring(6))
+        $dec = [System.Security.Cryptography.ProtectedData]::Unprotect($bytes, $null, [System.Security.Cryptography.DataProtectionScope]::LocalMachine)
+        return [Text.Encoding]::UTF8.GetString($dec)
+    } catch { return '' }
+}
+
 function Get-LocalIPv4 {
     # 优先返回"有 IPv4 网关的网卡"的地址(真实出口), 排除虚拟网卡/未连接(169.254.*)干扰,
     # 否则装了 VMware/Hyper-V/WSL 的电脑第一个 IP 可能是虚拟适配器, 推导出错误的校园网段
@@ -379,7 +400,9 @@ function New-Field([string]$caption, [int]$y, [string]$value, [bool]$isPwd, [boo
 }
 
 $tbUser = New-Field '上网账号' (S 110) $existing['Account'] $false $false
-$tbPwd  = New-Field '上网密码' (S 190) $existing['Password'] $true $true
+$pwdEcho = Unprotect-Pwd ([string]$existing['Password'])
+$tbPwd  = New-Field '上网密码' (S 190) $pwdEcho $true $true
+$script:pwdUndecryptable = ($existing.ContainsKey('Password') -and -not [string]::IsNullOrEmpty([string]$existing['Password']) -and [string]::IsNullOrEmpty($pwdEcho))
 
 # ---- 主按钮 ----
 $btnInstall = New-Object System.Windows.Forms.Button
@@ -712,6 +735,55 @@ $rtb.ScrollBars = 'Vertical'
 $form.Controls.Add($rtb)
 Set-RoundRegion $rtb (S 8)
 
+# ---- 右键菜单: 导出诊断包(脱敏日志 + 配置摘要 + 系统信息), 便于反馈问题 ----
+$rtbMenu = New-Object System.Windows.Forms.ContextMenuStrip
+$miExport = New-Object System.Windows.Forms.ToolStripMenuItem
+$miExport.Text = '导出诊断包（反馈问题用）'
+$miExport.Add_Click({
+    if ($form.IsDisposed) { return }
+    try {
+        $dlg = New-Object System.Windows.Forms.SaveFileDialog
+        $dlg.FileName = "KMCC诊断包_$(Get-Date -Format 'yyyyMMdd_HHmm').zip"
+        $dlg.Filter = 'ZIP 压缩包|*.zip'
+        if ($dlg.ShowDialog() -ne [System.Windows.Forms.DialogResult]::OK) { return }
+        $tmp = Join-Path $env:TEMP ('kmcc_diag_' + [guid]::NewGuid().ToString('N'))
+        New-Item -ItemType Directory -Path $tmp -Force | Out-Null
+        $acct = [string]$existing['Account']
+        $logp = Join-Path $InstallDir 'campus-autologin.log'
+        if (Test-Path $logp) {
+            $content = Get-Content $logp -Raw -Encoding UTF8
+            if ($acct) { $content = $content.Replace($acct, '***') }
+            Set-Content -Path (Join-Path $tmp 'campus-autologin.log') -Value $content -Encoding UTF8
+        }
+        if (Test-Path $cfgPath) {
+            try {
+                $c = Get-Content $cfgPath -Raw -Encoding UTF8 | ConvertFrom-Json
+                if ($c.Account) { $c.Account = '***' }
+                if ($c.Password) { $c.Password = 'dpapi:***' }
+                $c | ConvertTo-Json | Set-Content -Path (Join-Path $tmp 'config-summary.json') -Encoding UTF8
+            } catch { }
+        }
+        $sp = Join-Path $InstallDir 'runtime-state.json'
+        if (Test-Path $sp) { Copy-Item $sp (Join-Path $tmp 'runtime-state.json') -Force }
+        $sys = @(
+            '导出时间: ' + (Get-Date -Format 'yyyy-MM-dd HH:mm:ss'),
+            '软件版本: ' + $AppVersion,
+            '系统版本: ' + [Environment]::OSVersion.VersionString,
+            'PowerShell: ' + $PSVersionTable.PSVersion,
+            '安装目录: ' + $InstallDir
+        ) -join "`r`n"
+        Set-Content -Path (Join-Path $tmp 'system.txt') -Value $sys -Encoding UTF8
+        Compress-Archive -Path (Join-Path $tmp '*') -DestinationPath $dlg.FileName -Force
+        Remove-Item $tmp -Recurse -Force -ErrorAction SilentlyContinue
+        Log "✓ 诊断包已导出: $($dlg.FileName)" 'ok'
+        Log '  可直接把这个 zip 发给开发者定位问题（账号与密码已脱敏）' 'info'
+    } catch {
+        if (-not $form.IsDisposed) { Log "✗ 导出失败: $($_.Exception.Message)" 'err' }
+    }
+})
+[void]$rtbMenu.Items.Add($miExport)
+$rtb.ContextMenuStrip = $rtbMenu
+
 # ---- 底部 ----
 $lblVer = New-Object System.Windows.Forms.Label
 $lblVer.Text = "$AppVersion  ·  Dr.COM  ·  Win10/11"
@@ -818,7 +890,12 @@ function Test-UpdateResult {
         if ([string]$st.SkippedVersion -eq $tag) { Log "· 发现新版本 $tag（已选择稍后更新）" 'warn'; return }
         Log "🔔 发现新版本 $tag（当前 $AppVersion）" 'ok'
         $note = [string]$rel.body
-        if ($note.Length -gt 500) { $note = $note.Substring(0, 500) + '…' }
+        if ($note.Length -gt 500) {
+            $cut = 500
+            # 防切断 emoji 代理对(高位代理 0xD800-0xDBFF 后必须跟低位代理)
+            if ([int]$note[$cut - 1] -ge 0xD800 -and [int]$note[$cut - 1] -le 0xDBFF) { $cut-- }
+            $note = $note.Substring(0, $cut) + '…'
+        }
         $ans = [System.Windows.Forms.MessageBox]::Show(
             "发现新版本 $tag（当前 $AppVersion）`n`n更新内容：`n$note`n`n立即更新？`n（将下载新版安装包并自动覆盖安装，账号密码与配置会保留）",
             '发现新版本', 'YesNo', 'Question')
@@ -851,6 +928,10 @@ function Invoke-SelfUpdate([string]$tag) {
         while (-not $dl.IsCompleted) {
             [System.Windows.Forms.Application]::DoEvents()
             Start-Sleep -Milliseconds 120
+            if ($form.IsDisposed) {   # 用户关闭窗口: 取消本次更新, 不启动安装程序
+                try { $dl.CancelAsync() } catch { }
+                return
+            }
         }
         if (-not $dl.IsCompleted -or -not (Test-Path $tmp) -or (Get-Item $tmp).Length -lt 100KB) {
             Log '✗ 下载失败，请稍后重试或到 GitHub Releases 手动下载' 'err'
@@ -947,8 +1028,16 @@ $btnInstall.Add_Click({
         if ($portal -notmatch '^https?://') { $portal = 'http://' + $portal }
         Log "✓ 门户地址  $portal" 'ok'
 
-        # 2. WiFi: 自动识别 > 预设
+        # 2. WiFi: 仅"当前在校(门户可达)"时才采用自动识别的SSID
+        #    否则用户在家/宿舍连个人WiFi安装时, 会把个人WiFi名误写成"校园WiFi"(导致开机兜底连错网)
         $ssid = Get-CurrentWifiSsid
+        if ($ssid -and $ssid -ne $preset.Wifi) {
+            $portalOkNow = Test-PortalQuick
+            if (-not $portalOkNow) {
+                Log "· 当前连接的是「$ssid」(非校园网环境), 校园WiFi名使用校区预设值" 'info'
+                $ssid = $preset.Wifi
+            }
+        }
         if (-not $ssid) { $ssid = $preset.Wifi }
         if ($ssid) { Log "✓ 校园WiFi  $ssid（开机自动重连）" 'ok' }
         else { Log '· 未检测到无线连接（可能是有线网）' }
@@ -986,7 +1075,7 @@ $btnInstall.Add_Click({
             SchoolName     = $preset.Name
             PortalUrl      = $portal
             Account        = $user
-            Password       = $pwd
+            Password       = (Protect-Pwd $pwd)
             PasswordMode   = $ap.Mode
             AuthPid        = $ap.Pid
             Calg           = $ap.Calg
@@ -1001,6 +1090,11 @@ $btnInstall.Add_Click({
             FastRetryGap   = 0.3
         }
         $cfg | ConvertTo-Json | Set-Content -Path $cfgPath -Encoding UTF8
+        # 刷新内存中的配置回显(供诊断包脱敏、后续操作使用)
+        $existing['Account'] = $user
+        $existing['Password'] = $cfg['Password']
+        $existing['PortalUrl'] = $portal
+        $existing['SchoolName'] = $preset.Name
         Log '✓ 配置已写入' 'ok'
 
         # 6. 安装自启
@@ -1103,6 +1197,17 @@ $chipDaemon.Add_Click({
                    else { '未注册' }
         $lines += '● 开机任务: ' + $taskTxt
         if ($d.LastRun) { $lines += '● 上次运行: ' + $d.LastRun + '   结果码: ' + $d.LastResult + ' ' + $d.LastTag }
+        # 今日连接质量(守护心跳写入)
+        try {
+            $sp2 = Join-Path $InstallDir 'runtime-state.json'
+            if (Test-Path $sp2) {
+                $sj = Get-Content $sp2 -Raw -Encoding UTF8 | ConvertFrom-Json
+                if ($null -ne $sj.DropsToday) {
+                    $avgTxt = if ([int]$sj.AvgGrabMs -gt 0) { "平均抢回 $($sj.AvgGrabMs)ms" } else { '暂无抢回记录' }
+                    $lines += '● 今日掉线: ' + [int]$sj.DropsToday + ' 次   ' + $avgTxt
+                }
+            }
+        } catch { }
         $tail = Get-Content (Join-Path $InstallDir 'campus-autologin.log') -Tail 5 -Encoding UTF8 -ErrorAction SilentlyContinue
         if ($tail) { $lines += ''; $lines += '—— 守护日志最近 5 行 ——'; $lines += @($tail) }
         [System.Windows.Forms.MessageBox]::Show(($lines -join "`r`n"), '守护状态详情', 'OK', 'Information') | Out-Null
@@ -1200,6 +1305,9 @@ $btnUninstall.Add_Click({
 
 Log "欢迎使用 KMCC校园网无感连接 $AppVersion" 'info'
 Log '填好账号密码后点"一键安装"即可。顶部胶囊实时显示守护与网络状态, 点击可看详情'
+if ($script:pwdUndecryptable) {
+    Log '⚠ 检测到配置文件来自其他电脑(密码已加密绑定本机), 请重新输入上网密码后一键安装' 'warn'
+}
 
 try { Add-Content $bootLog '4-before-show' } catch { }
 $form.WindowState = [System.Windows.Forms.FormWindowState]::Normal
