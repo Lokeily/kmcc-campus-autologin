@@ -566,7 +566,7 @@ function Invoke-CampusLogin([switch]$Quick) {
         $req.Referer = $Script:PortalUrl
         $req.UserAgent = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)'
         # 抢回模式(Quick)门户响应通常 <100ms, 3s 足够; 缩短超时让极端情况抢回更快返回
-        $loginTimeout = if ($Quick) { 3000 } else { 8000 }
+        $loginTimeout = if ($Quick) { 3000 } else { 5000 }
         $req.Timeout = $loginTimeout
         $req.ReadWriteTimeout = $loginTimeout
         $req.Proxy = $null
@@ -595,6 +595,14 @@ function Invoke-CampusLogin([switch]$Quick) {
             return $false
         }
     } catch {
+        # 超时可能是"网关已处理但响应慢": 先验 TCP, 通了即视为成功
+        # (否则会误判失败并重复提交登录, 多余请求可能触发网关限流)
+        if ($Quick -and (Test-FastOnline)) {
+            $Script:LastDenyKind = $null
+            $Script:LastMsga = ''
+            Write-Log '登录响应超时但网络已连通, 视为登录成功'
+            return $true
+        }
         $Script:LastDenyKind = 'network'
         $Script:LastMsga = ''
         Write-Log "登录请求异常: $($_.Exception.Message)"
