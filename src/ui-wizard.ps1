@@ -484,7 +484,8 @@ $form.Controls.Add($lblAlwaysTip)
 
 # 回显: 已有配置中的开机策略
 if ($existing.ContainsKey('BootWifiAlwaysConnect')) {
-    $chkAlways.Checked = (($existing['BootWifiAlwaysConnect'] -eq 'True') -or ($existing['BootWifiAlwaysConnect'] -eq 'true'))
+    # JSON 解析出来是布尔值, 用 -in 兼容 true/'True'/'true'/1
+    $chkAlways.Checked = ($existing['BootWifiAlwaysConnect'] -in @($true, 'True', 'true', '1'))
 }
 
 # 初始回显: 若选中"其他", 同步输入框内容与可见性
@@ -1088,7 +1089,7 @@ $btnInstall.Add_Click({
             PasswordMode   = $ap.Mode
             AuthPid        = $ap.Pid
             Calg           = $ap.Calg
-            AccountSuffix  = ''
+            AccountSuffix  = $(if ($existing.ContainsKey('AccountSuffix')) { [string]$existing['AccountSuffix'] } else { '' })
             CampusWifiSsid = $ssid
             BootWifiAlwaysConnect = $chkAlways.Checked
             CampusIpRegex  = $ipRegex
