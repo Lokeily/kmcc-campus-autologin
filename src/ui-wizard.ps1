@@ -281,7 +281,7 @@ $header.Add_Paint({
     $g.SmoothingMode = [System.Drawing.Drawing2D.SmoothingMode]::AntiAlias
     $g.TextRenderingHint = [System.Drawing.Text.TextRenderingHint]::AntiAliasGridFit
     $rect = [System.Drawing.Rectangle]::new(0, 0, $s.Width, $s.Height)
-    $brush = [System.Drawing.Drawing2D.LinearGradientBrush]::new($rect, [System.Drawing.Color]::FromArgb(24, 68, 140), [System.Drawing.Color]::FromArgb(14, 124, 220), [single]18)
+    $brush = [System.Drawing.Drawing2D.LinearGradientBrush]::new($rect, [System.Drawing.Color]::FromArgb(26, 72, 146), [System.Drawing.Color]::FromArgb(16, 118, 212), [single]0)
     $g.FillRectangle($brush, $rect)
     $brush.Dispose()
     $fTitle = [System.Drawing.Font]::new($FF_UI, (FS 15), [System.Drawing.FontStyle]::Bold, [System.Drawing.GraphicsUnit]::Pixel)
@@ -345,24 +345,16 @@ function New-Field([string]$caption, [int]$y, [string]$value, [bool]$isPwd, [boo
     $wrap.BackColor = [System.Drawing.Color]::White
     $rpad = if ($showEye) { 48 } else { 14 }
     $wrap.Padding = New-Object System.Windows.Forms.Padding -ArgumentList (S 14),(S 11),(S $rpad),0
-    Set-RoundRegion $wrap (S 8)
+    # 圆角裁切(不改尺寸/内边距) + 聚焦时边框变蓝
+    Set-RoundRegion $wrap (S 10)
     $wrap.Add_Paint({
         param($s, $e)
-        # 聚焦时边框变蓝加粗, 平时浅灰细边(圆角矩形)
         $focused = ($s.Tag -eq 'focus')
         $col = if ($focused) { [System.Drawing.Color]::FromArgb(16, 118, 212) } else { $C_LINE }
-        $w = if ($focused) { 2 } else { 1 }
-        $pen = New-Object System.Drawing.Pen -ArgumentList $col, $w
-        $r = (S 8)
-        $path = New-Object System.Drawing.Drawing2D.GraphicsPath
-        $path.AddArc($w, $w, $r, $r, 180, 90)
-        $path.AddArc($s.Width - $r - $w, $w, $r, $r, 270, 90)
-        $path.AddArc($s.Width - $r - $w, $s.Height - $r - $w, $r, $r, 0, 90)
-        $path.AddArc($w, $s.Height - $r - $w, $r, $r, 90, 90)
-        $path.CloseFigure()
-        $e.Graphics.SmoothingMode = 'AntiAlias'
-        $e.Graphics.DrawPath($pen, $path)
-        $pen.Dispose(); $path.Dispose()
+        $lw = if ($focused) { 2 } else { 1 }
+        $pen = New-Object System.Drawing.Pen -ArgumentList $col, $lw
+        $e.Graphics.DrawRectangle($pen, 0, 0, $s.Width - 1, $s.Height - 1)
+        $pen.Dispose()
     })
     $form.Controls.Add($wrap)
 
@@ -375,10 +367,9 @@ function New-Field([string]$caption, [int]$y, [string]$value, [bool]$isPwd, [boo
     $tb.ForeColor = $C_TEXT
     if ($isPwd) { $tb.UseSystemPasswordChar = $true }
     $wrap.Controls.Add($tb)
-    # 事件闭包无法访问函数局部变量 $wrap: 通过 sender.Tag 传递 Panel 引用
     $tb.Tag = $wrap
-    $tb.Add_Enter({ param($s, $e) if ($s.Tag) { $s.Tag.Tag = 'focus'; $s.Tag.Invalidate() } })
-    $tb.Add_Leave({ param($s, $e) if ($s.Tag) { $s.Tag.Tag = ''; $s.Tag.Invalidate() } })
+    $tb.Add_Enter({ $w = $this.Tag; if ($w) { $w.Tag = 'focus'; $w.Invalidate() } })
+    $tb.Add_Leave({ $w = $this.Tag; if ($w) { $w.Tag = ''; $w.Invalidate() } })
 
     if ($showEye) {
         $script:pwdVisible = $false
@@ -1330,7 +1321,7 @@ if ($script:pwdUndecryptable) {
 try { Add-Content $bootLog '4-before-show' } catch { }
 $form.WindowState = [System.Windows.Forms.FormWindowState]::Normal
 $form.ShowInTaskbar = $true
-# ---- 窗口视觉: 圆角 + 系统阴影 + 淡入 ----
+# ---- 窗口视觉: 圆角 + 系统阴影 + 淡入(不改变任何布局尺寸) ----
 try {
     Set-RoundRegion $form (S 14)
     Add-Type -TypeDefinition 'using System;using System.Runtime.InteropServices;public class DwmShadow{[StructLayout(LayoutKind.Sequential)]public struct MARGINS{public int cxLeftWidth;public int cxRightWidth;public int cyTopHeight;public int cyBottomHeight;}[DllImport("dwmapi.dll")]public static extern int DwmExtendFrameIntoClientArea(IntPtr hwnd, ref MARGINS m);}' -ErrorAction SilentlyContinue
@@ -1340,7 +1331,6 @@ try {
 } catch { }
 $form.Opacity = 0.02
 $form.Show()
-# 淡入(约 180ms); 兜底定时器确保 2.5 秒内一定完全显示
 $script:fadeTimer = New-Object System.Windows.Forms.Timer
 $script:fadeTimer.Interval = 16
 $script:fadeTimer.Add_Tick({
