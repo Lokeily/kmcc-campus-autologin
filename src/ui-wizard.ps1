@@ -342,20 +342,12 @@ function New-Field([string]$caption, [int]$y, [string]$value, [bool]$isPwd, [boo
 
     $wrap = New-Object System.Windows.Forms.Panel
     $wrap.Left = (S 26); $wrap.Top = ($y + (S 28)); $wrap.Width = ($W - (S 52)); $wrap.Height = (S 46)
-    $wrap.BackColor = [System.Drawing.Color]::White
+    $wrap.BackColor = [System.Drawing.Color]::FromArgb(238, 242, 248)
     $rpad = if ($showEye) { 48 } else { 14 }
     $wrap.Padding = New-Object System.Windows.Forms.Padding -ArgumentList (S 14),(S 11),(S $rpad),0
     # 圆角裁切(不改尺寸/内边距) + 聚焦时边框变蓝
-    Set-RoundRegion $wrap (S 10)
-    $wrap.Add_Paint({
-        param($s, $e)
-        $focused = ($s.Tag -eq 'focus')
-        $col = if ($focused) { [System.Drawing.Color]::FromArgb(16, 118, 212) } else { $C_LINE }
-        $lw = if ($focused) { 2 } else { 1 }
-        $pen = New-Object System.Drawing.Pen -ArgumentList $col, $lw
-        $e.Graphics.DrawRectangle($pen, 0, 0, $s.Width - 1, $s.Height - 1)
-        $pen.Dispose()
-    })
+    Set-RoundRegion $wrap (S 12)
+    # 填充式: 不绘制边框(圆角 Region + 底色区分), 避免矩形边框在圆角处断线
     $form.Controls.Add($wrap)
 
     $tb = New-Object System.Windows.Forms.TextBox
@@ -363,20 +355,20 @@ function New-Field([string]$caption, [int]$y, [string]$value, [bool]$isPwd, [boo
     $tb.Dock = 'Fill'
     $tb.Text = $value
     $tb.Font = [System.Drawing.Font]::new($FF_UI, (FS 12), [System.Drawing.FontStyle]::Regular, [System.Drawing.GraphicsUnit]::Pixel)
-    $tb.BackColor = [System.Drawing.Color]::White
+    $tb.BackColor = [System.Drawing.Color]::FromArgb(238, 242, 248)
     $tb.ForeColor = $C_TEXT
     if ($isPwd) { $tb.UseSystemPasswordChar = $true }
     $wrap.Controls.Add($tb)
     $tb.Tag = $wrap
-    $tb.Add_Enter({ $w = $this.Tag; if ($w) { $w.Tag = 'focus'; $w.Invalidate() } })
-    $tb.Add_Leave({ $w = $this.Tag; if ($w) { $w.Tag = ''; $w.Invalidate() } })
+    $tb.Add_Enter({ $w = $this.Tag; if ($w) { $w.BackColor = [System.Drawing.Color]::FromArgb(222, 236, 255) }; $this.BackColor = [System.Drawing.Color]::FromArgb(222, 236, 255) })
+    $tb.Add_Leave({ $w = $this.Tag; if ($w) { $w.BackColor = [System.Drawing.Color]::FromArgb(238, 242, 248) }; $this.BackColor = [System.Drawing.Color]::FromArgb(238, 242, 248) })
 
     if ($showEye) {
         $script:pwdVisible = $false
         $eye = New-Object System.Windows.Forms.Panel
         $eye.Left = $wrap.Width - (S 44); $eye.Top = (S 6)
         $eye.Width = (S 34); $eye.Height = (S 34)
-        $eye.BackColor = [System.Drawing.Color]::White
+        $eye.BackColor = [System.Drawing.Color]::FromArgb(238, 242, 248)
         $eye.Cursor = 'Hand'
         $eye.Add_Paint({
             param($s, $e)
@@ -429,6 +421,8 @@ $cbCampus = New-Object System.Windows.Forms.ComboBox
 $cbCampus.Left = (S 26); $cbCampus.Top = ($campusWrapY); $cbCampus.Width = ($W - (S 52)); $cbCampus.Height = (S 46)
 $cbCampus.DropDownStyle = 'DropDownList'
 $cbCampus.FlatStyle = 'Flat'
+$cbCampus.BackColor = [System.Drawing.Color]::FromArgb(238, 242, 248)
+$cbCampus.ForeColor = $C_TEXT
 $cbCampus.Font = [System.Drawing.Font]::new($FF_UI, (FS 13), [System.Drawing.FontStyle]::Regular, [System.Drawing.GraphicsUnit]::Pixel)
 foreach ($p in $presets) { [void]$cbCampus.Items.Add($p.Name) }
 [void]$cbCampus.Items.Add('其他学校（手动填门户地址）')
@@ -495,6 +489,28 @@ if ($cbCampus.SelectedIndex -eq 2) {
     $lblOtherTip.Visible = $true
 }
 
+# 窗口高度自适应: 小屏(如 1366x768)时窗口不超出工作区, 优先压缩日志区
+function Fit-Window {
+    try {
+        $wa = [System.Windows.Forms.Screen]::PrimaryScreen.WorkingArea
+        $isOther = ($cbCampus.SelectedIndex -eq 2)
+        $designH = if ($isOther) { (S 936) } else { (S 852) }
+        $designLogH = (S 150)
+        $avail = [int]($wa.Height - (S 12))
+        if ($designH -gt $avail) {
+            $form.Height = $avail
+            $cut = $designH - $avail
+            $newLogH = [Math]::Max((S 56), $designLogH - $cut)
+            try { $rtb.Height = $newLogH } catch { }
+            try { $lblVer.Top = [int]($form.ClientSize.Height - (S 26)) } catch { }
+        } else {
+            $form.Height = $designH
+            try { $rtb.Height = $designLogH } catch { }
+            try { $lblVer.Top = if ($isOther) { (S 906) } else { (S 822) } } catch { }
+        }
+    } catch { }
+}
+
 $cbCampus.Add_SelectedIndexChanged({
     if ($form.IsDisposed) { return }
     $isOther = ($cbCampus.SelectedIndex -eq 2)
@@ -513,7 +529,8 @@ $cbCampus.Add_SelectedIndexChanged({
     $pY = (S 524); if ($isOther) { $pY = (S 608) }
     try { $chipPanel.Top = $pY } catch { }
     $rtbTop = (S 620); if ($isOther) { $rtbTop = (S 704) }
-    try { $rtb.Top = $rtbTop; $rtb.Height = (S 150) } catch { }
+    try { $rtb.Top = $rtbTop } catch { }
+    Fit-Window
 })
 
 $btnInstall.Left = (S 26); $btnInstall.Top = (S 454); $btnInstall.Width = ($W - (S 52)); $btnInstall.Height = (S 48)
@@ -1330,6 +1347,16 @@ try {
     $m.cxLeftWidth = 1; $m.cxRightWidth = 1; $m.cyTopHeight = 1; $m.cyBottomHeight = 1
     [void][DwmShadow]::DwmExtendFrameIntoClientArea($form.Handle, [ref]$m)
 } catch { }
+# ---- 人体工学: Tab 键顺序 ----
+try {
+    $tbUser.TabIndex = 0; $tbPwd.TabIndex = 1; $cbCampus.TabIndex = 2
+    $tbOther.TabIndex = 3; $chkAlways.TabIndex = 4; $btnInstall.TabIndex = 5
+    $btnPause.TabIndex = 6; $btnUninstall.TabIndex = 7
+} catch { }
+Fit-Window
+$form.Add_Shown({
+    try { if ($tbUser.Text) { $tbPwd.Focus() } else { $tbUser.Focus() } } catch { }
+})
 $form.Opacity = 0.02
 $form.Show()
 $script:fadeTimer = New-Object System.Windows.Forms.Timer
