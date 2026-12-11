@@ -104,7 +104,7 @@ function Import-Config {
             $new.ProbeHosts = @($hostsCfg | ForEach-Object { [string]$_ } | Where-Object { $_ })
         } else {
             $legacy = [string](Get-Cfg 'ProbeHost' '223.5.5.5')
-            $new.ProbeHosts = @($legacy, '119.29.29.29', '114.114.114.114') | Select-Object -Unique
+            $new.ProbeHosts = @($legacy, '114.114.114.114') | Select-Object -Unique
         }
         $new.ProbePort      = [int](Get-Cfg 'ProbePort' 53)
         $new.ProbeTimeoutMs = [int](Get-Cfg 'ProbeTimeoutMs' 500)
@@ -161,7 +161,7 @@ $Script:AuthPid        = '2'
 $Script:Calg           = '12345678'
 $Script:CampusIpRegex  = ''
 $Script:CampusWifiSsid = ''
-$Script:ProbeHosts     = @('223.5.5.5','119.29.29.29','114.114.114.114')
+$Script:ProbeHosts     = @('223.5.5.5','114.114.114.114')   # 杨林实测: 223/114 均 8/8 稳定; 119.29.29.29 仅 2/8 已剔除
 $Script:ProbePort      = 53
 $Script:ProbeTimeoutMs = 500
 $Script:LoginR1        = '0'

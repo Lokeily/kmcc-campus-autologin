@@ -547,10 +547,24 @@ function Set-Step([int]$pct, [string]$stepText) {
     if ($form.IsDisposed) { return }
     try {
         $script:stepPct = [Math]::Min([Math]::Max(0, $pct), 100)
-        $progress.Value = $script:stepPct
+        $script:progTarget = $script:stepPct   # 由 progTimer 平滑爬升
         if ($stepText) { $btnInstall.Text = $stepText }
     } catch { }
 }
+# 进度条平滑驱动
+$script:progTarget = 0
+$script:progTimer = New-Object System.Windows.Forms.Timer
+$script:progTimer.Interval = 16
+$script:progTimer.Add_Tick({
+    try {
+        if ($progress.Value -lt $script:progTarget) {
+            $progress.Value = [Math]::Min($script:progTarget, $progress.Value + 1)
+        } elseif ($progress.Value -gt $script:progTarget) {
+            $progress.Value = [Math]::Max($script:progTarget, $progress.Value - 3)
+        }
+    } catch { }
+})
+
 function Start-Progress {
     if ($form.IsDisposed) { return }
     $script:stepPct = 5
@@ -563,6 +577,7 @@ function Start-Progress {
 }
 function Stop-Progress  {
     if ($form.IsDisposed) { return }
+    try { $script:progTarget = 0; $script:progTimer.Stop() } catch { }
     $script:stepPct = 0
     $progress.Value = 0
     $progress.Visible = $false
@@ -625,8 +640,8 @@ function New-Chip([string]$text, [System.Drawing.Color]$fg, [System.Drawing.Colo
     Set-RoundRegion $c ([int]($c.Height / 2))
     return $c
 }
-$chipDaemon = New-Chip '守护 未安装' $cGrayFg $cGrayBg 0
-$chipNet    = New-Chip '网络 未知' $cGrayFg $cGrayBg 1
+$chipDaemon = New-Chip '守护 检测中…' $cGrayFg $cGrayBg 0
+$chipNet    = New-Chip '网络 检测中…' $cGrayFg $cGrayBg 1
 $btnPause   = New-Chip '暂停联网' $cBlueFg $cBlueBg 2
 $btnUninstall = New-Chip '一键卸载' $cRedFg $cRedBg 3
 # 胶囊容器布局由 Show 后的 Update-Chips → Reposition-Chips 完成(函数定义在下方, 此处不可提前调用)
@@ -1110,7 +1125,7 @@ $btnInstall.Add_Click({
             CampusWifiSsid = $ssid
             BootWifiAlwaysConnect = $chkAlways.Checked
             CampusIpRegex  = $ipRegex
-            ProbeHosts     = @('223.5.5.5','114.114.114.114','119.29.29.29')
+            ProbeHosts     = @('223.5.5.5','114.114.114.114')   # 实测稳定目标(119.29.29.29 成功率仅 25% 已剔除)
             ProbePort      = 53
             ProbeTimeoutMs = 500
             OnlineCheckSec = 0.2
@@ -1157,20 +1172,22 @@ $btnInstall.Add_Click({
         # 7. 验证 (等待期用 DoEvents 保持界面响应)
         Set-Step 92 '验证联网...'
         Log '→ 正在验证联网 ...'
-        for ($wv = 0; $wv -lt 50; $wv++) {
-            [System.Windows.Forms.Application]::DoEvents()
-            Start-Sleep -Milliseconds 100
-        }
+        # 轮询等待联网: 一通就继续(通常 <1 秒), 最多等 6 秒 —— 比原来固定死等 5 秒更流畅
         $netOk = $false
-        try {
-            $tcp = New-Object System.Net.Sockets.TcpClient
-            $iar = $tcp.BeginConnect('223.5.5.5', 53, $null, $null)
-            $netOk = $iar.AsyncWaitHandle.WaitOne(1500) -and $tcp.Connected
-            $tcp.Close()
-        } catch { }
+        for ($wv = 0; $wv -lt 20; $wv++) {
+            [System.Windows.Forms.Application]::DoEvents()
+            try {
+                $tcp = New-Object System.Net.Sockets.TcpClient
+                $iar = $tcp.BeginConnect('223.5.5.5', 53, $null, $null)
+                $netOk = ($iar.AsyncWaitHandle.WaitOne(900)) -and $tcp.Connected
+                $tcp.Close()
+            } catch { }
+            if ($netOk) { break }
+            Start-Sleep -Milliseconds 200
+        }
         if ($netOk) {
             Set-Step 100 '安装完成 ✓'
-            Log '✓ 安装完成，网络已连通' 'ok'
+            Log ("✓ 安装完成，网络已连通（总耗时 {0} 秒）" -f [int](([DateTime]::Now - $script:installStart).TotalSeconds)) 'ok'
             Log '  提示: 以后修改密码后重新打开本软件一键安装即可, 配置自动保留' 'ok'
             Log '  掉线后约 0.45 秒自动重连，游戏不断线' 'ok'
             if (-not $form.IsDisposed) {
@@ -1403,7 +1420,7 @@ $script:startupTimer.Start()
 # 状态胶囊首刷 + 每 20 秒自动刷新 (静默, 不写日志)
 Update-Chips
 $script:chipTimer = New-Object System.Windows.Forms.Timer
-$script:chipTimer.Interval = 20000
+$script:chipTimer.Interval = 8000   # 8 秒刷新(原 20 秒太慢)
 $script:chipTimer.Add_Tick({ Update-Chips })
 $script:chipTimer.Start()
 while ($form.Visible) {
