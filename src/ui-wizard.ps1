@@ -220,6 +220,33 @@ function Detect-AuthParams([string]$portal) {
     return $res
 }
 
+# 探测目标自动优选: 实测各候选 DNS 的 TCP:53 延迟, 选最快且 3/3 成功的两个
+# 换学校/换网络环境时自动适配, 不再写死固定目标
+function Select-BestProbeHosts {
+    $candidates = @('223.5.5.5', '114.114.114.114', '8.8.8.8', '119.29.29.29', '9.9.9.9')
+    $results = @()
+    foreach ($h in $candidates) {
+        $ok = 0; $sum = 0.0
+        for ($i = 0; $i -lt 3; $i++) {
+            try {
+                $c = New-Object System.Net.Sockets.TcpClient
+                $sw = [System.Diagnostics.Stopwatch]::StartNew()
+                $iar = $c.BeginConnect($h, 53, $null, $null)
+                if ($iar.AsyncWaitHandle.WaitOne(700) -and $c.Connected) { $ok++; $sum += $sw.Elapsed.TotalMilliseconds }
+                $c.Close(); $sw.Stop()
+            } catch { }
+            Start-Sleep -Milliseconds 50
+        }
+        if ($ok -ge 3) { $results += [pscustomobject]@{ Host = $h; Avg = [int]($sum / 3) } }
+    }
+    $best = @($results | Sort-Object Avg | Select-Object -First 2)
+    if ($best.Count -ge 2) {
+        return @{ Hosts = @($best | ForEach-Object { $_.Host }); Detail = (($best | ForEach-Object { "$($_.Host)($($_.Avg)ms)" }) -join ', ') }
+    }
+    return @{ Hosts = @('223.5.5.5', '114.114.114.114'); Detail = '223.5.5.5, 114.114.114.114 (默认)' }
+}
+
+
 function Guess-CampusRegex([string]$ip) {
     if ($ip -match '^172\.(1[6-9]|2[0-9]|3[01])\.') { return '^172\.(1[6-9]|2[0-9]|3[01])\.' }
     if ($ip -match '^10\.') { return '^10\.' }
@@ -1110,6 +1137,12 @@ $btnInstall.Add_Click({
         if ($ipRegex) { Log "✓ 校园网段  $ipRegex" 'ok' }
         else { Log '· 未取到 IP，按门户可达判断' }
 
+        # 4.5 探测目标自动优选(实测延迟, 换网络环境自适应)
+        Set-Step 38 '优选探测目标...'
+        Log '→ 正在实测各探测目标延迟 ...'
+        $probeSel = Select-BestProbeHosts
+        Log "✓ 探测目标  $($probeSel.Detail)" 'ok'
+
         # 5. 写配置
         Set-Step 40 '写入配置...'
         if (-not (Test-Path $InstallDir)) { New-Item -ItemType Directory -Path $InstallDir -Force | Out-Null }
@@ -1125,9 +1158,9 @@ $btnInstall.Add_Click({
             CampusWifiSsid = $ssid
             BootWifiAlwaysConnect = $chkAlways.Checked
             CampusIpRegex  = $ipRegex
-            ProbeHosts     = @('223.5.5.5','114.114.114.114')   # 实测稳定目标(119.29.29.29 成功率仅 25% 已剔除)
+            ProbeHosts     = @($probeSel.Hosts)
             ProbePort      = 53
-            ProbeTimeoutMs = 500
+            ProbeTimeoutMs = 350
             OnlineCheckSec = 0.2
             FastRetryGap   = 0.3
         }

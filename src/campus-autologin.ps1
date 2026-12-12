@@ -107,7 +107,7 @@ function Import-Config {
             $new.ProbeHosts = @($legacy, '114.114.114.114') | Select-Object -Unique
         }
         $new.ProbePort      = [int](Get-Cfg 'ProbePort' 53)
-        $new.ProbeTimeoutMs = [int](Get-Cfg 'ProbeTimeoutMs' 500)
+        $new.ProbeTimeoutMs = [int](Get-Cfg 'ProbeTimeoutMs' 350)
 
         $new.LoginR1        = [string](Get-Cfg 'R1' '0')
         $new.LoginR2        = [string](Get-Cfg 'R2' '1')
@@ -163,7 +163,7 @@ $Script:CampusIpRegex  = ''
 $Script:CampusWifiSsid = ''
 $Script:ProbeHosts     = @('223.5.5.5','114.114.114.114')   # 杨林实测: 223/114 均 8/8 稳定; 119.29.29.29 仅 2/8 已剔除
 $Script:ProbePort      = 53
-$Script:ProbeTimeoutMs = 500
+$Script:ProbeTimeoutMs = 350   # 实测 223/114 最大 56ms, 350ms 有 6 倍余量(原 500ms 偏保守)
 $Script:LoginR1        = '0'
 $Script:LoginR2        = '1'
 $Script:LoginPara      = '00'
@@ -793,13 +793,14 @@ while ($true) {
             continue
         }
 
-        # 首次探测失败: 立即重测一次(不等待), 排除单次丢包抖动
-        if (Test-FastOnline) {
-            Start-Sleep -Milliseconds ([int]($Script:OnlineCheckSec * 1000))
-            continue
-        }
-
+        # 首次公网探测失败: 先探门户(内网仅 10ms)。
+        #   门户通 = 人在校内网但未认证(最强信号) -> 直接抢回, 省掉一次 350ms 公网重测
+        #   门户不通 = 不在校 / 真断网 -> 再重测一次公网排除丢包抖动, 仍失败则等待
         if (-not (Test-PortalReachable)) {
+            if (Test-FastOnline) {
+                Start-Sleep -Milliseconds ([int]($Script:OnlineCheckSec * 1000))
+                continue
+            }
             $gwMissStreak++
             Start-Sleep -Seconds 3
             continue
