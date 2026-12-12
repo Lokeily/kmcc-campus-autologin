@@ -10,8 +10,31 @@ $ErrorActionPreference = 'Continue'
 $ProgressPreference    = 'SilentlyContinue'
 
 $dir    = $PSScriptRoot
-$script = Join-Path $dir 'campus-autologin.ps1'
 $log    = Join-Path $dir 'install-log.txt'
+
+# ===== 安全加固: 可执行脚本部署到 %ProgramData%\CampusAutoLogin 并设只读 =====
+# 原因: 任务以 SYSTEM 运行, 若脚本放在用户可写的 %LOCALAPPDATA%, 普通用户可替换脚本
+#       => 下次任务触发即以 SYSTEM 执行任意代码(本地提权漏洞)。故脚本必须放管理员拥有的目录。
+# 数据(config/日志/状态/pause)仍留在用户目录(用户与 SYSTEM 都需读写), 由 data-path.txt 指路。
+$secDir = Join-Path $env:ProgramData 'CampusAutoLogin'
+try {
+    if (-not (Test-Path $secDir)) { New-Item -ItemType Directory -Path $secDir -Force | Out-Null }
+    foreach ($f in @('campus-autologin.ps1', 'toast.ps1', 'setup-task.ps1', 'uninstall.ps1', 'elevate.ps1', 'install-admin.bat')) {
+        $src = Join-Path $dir $f
+        if (Test-Path $src) { Copy-Item $src (Join-Path $secDir $f) -Force -ErrorAction Stop }
+    }
+    # 数据目录指针(纯文本, 只读): 告诉以 SYSTEM 运行的守护真实数据在哪
+    Set-Content -Path (Join-Path $secDir 'data-path.txt') -Value $dir -Encoding UTF8 -ErrorAction Stop
+    # ACL: 移除继承, 管理员/SYSTEM 完全控制, 普通用户仅读+执行(无法篡改脚本)
+    $null = & icacls.exe $secDir /inheritance:r /grant:r 'Administrators:(OI)(CI)F' 'SYSTEM:(OI)(CI)F' 'Users:(OI)(CI)RX' 2>&1
+    Log "    脚本部署到: $secDir (Users 只读)"
+} catch {
+    Log "    [!] 部署到 ProgramData 失败: $($_.Exception.Message)"
+    Log '    [!] 回退到用户目录运行(功能可用, 但存在提权风险, 建议以管理员重装)'
+    $secDir = $dir
+}
+
+$script = Join-Path $secDir 'campus-autologin.ps1'
 
 function Log([string]$m) {
     $line = "[$(Get-Date -Format 'yyyy-MM-dd HH:mm:ss')] $m"

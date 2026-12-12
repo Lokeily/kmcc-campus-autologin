@@ -80,6 +80,22 @@ if (Test-Path $vbs) {
     else { Log '[!] 启动项 vbs 删除失败' }
 }
 
+# 4a) 删除安全部署目录(%ProgramData%\CampusAutoLogin, 脚本副本+数据指针)
+$secDir = Join-Path $env:ProgramData 'CampusAutoLogin'
+if (Test-Path -LiteralPath $secDir) {
+    Set-Location -Path $env:TEMP
+    for ($i = 0; $i -lt 3; $i++) {
+        Remove-Item -LiteralPath $secDir -Recurse -Force -ErrorAction SilentlyContinue
+        if (-not (Test-Path -LiteralPath $secDir)) { break }
+        Start-Sleep -Seconds 1
+    }
+    if (Test-Path -LiteralPath $secDir) {
+        Log "[!] 安全部署目录未能完全删除: $secDir"
+    } else {
+        Log '[OK] 安全部署目录已删除'
+    }
+}
+
 # 4) 删除安装目录(含 config.json 账号密码配置与全部日志)
 #    先切走工作目录, 避免自身占用导致删除失败
 Set-Location -Path $env:TEMP

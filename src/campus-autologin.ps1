@@ -13,11 +13,25 @@ param([switch]$Once, [switch]$ForceLogin, [switch]$Status)
 $ErrorActionPreference = 'SilentlyContinue'
 $ProgressPreference    = 'SilentlyContinue'
 
-$Script:LogPath       = Join-Path $PSScriptRoot 'campus-autologin.log'
-$Script:StatePath     = Join-Path $PSScriptRoot 'runtime-state.json'
-$Script:PausePath     = Join-Path $PSScriptRoot 'pause.flag'   # 向导"暂停自动联网"开关文件(用户可写, 最长12小时)
+# ---- 数据目录解析 ----
+# 安全架构: 可执行脚本装在 %ProgramData%\CampusAutoLogin (ACL: 普通用户只读, 防提权),
+# 而配置/日志/状态(用户需读写, SYSTEM 也需读写)留在 %LOCALAPPDATA%\CampusAutoLogin。
+# SYSTEM 运行时的 $env:LOCALAPPDATA 指向 systemprofile, 因此由部署脚本写入 data-path.txt 指明真实数据目录。
+# 无 data-path.txt(旧版/单目录部署) -> 数据与脚本同目录, 行为与旧版完全一致。
+$Script:ScriptDir = $PSScriptRoot
+$script:DataDir = $PSScriptRoot
+try {
+    $ptr = Join-Path $PSScriptRoot 'data-path.txt'
+    if (Test-Path $ptr) {
+        $p = (Get-Content $ptr -Raw -ErrorAction Stop).Trim()
+        if ($p -and (Test-Path $p)) { $script:DataDir = $p }
+    }
+} catch { }
+$Script:LogPath       = Join-Path $script:DataDir 'campus-autologin.log'
+$Script:StatePath     = Join-Path $script:DataDir 'runtime-state.json'
+$Script:PausePath     = Join-Path $script:DataDir 'pause.flag'   # 向导"暂停自动联网"开关文件(用户可写, 最长12小时)
 $Script:LogMaxBytes   = 1048576
-$cfgPath = Join-Path $PSScriptRoot 'config.json'
+$cfgPath = Join-Path $script:DataDir 'config.json'
 $script:cfg = $null
 $script:cfgStamp = $null
 
@@ -255,7 +269,7 @@ function Show-ToastNotification([string]$title, [string]$msg, [string]$kind) {
     try {
         $ts = Join-Path $PSScriptRoot 'toast.ps1'
         if (-not (Test-Path $ts)) { return $false }
-        $req = Join-Path $PSScriptRoot 'toast-request.json'
+        $req = Join-Path $script:DataDir 'toast-request.json'   # 数据文件放数据目录(用户身份运行的 toast 需删除权限)
         @{ Title = $title; Message = $msg; Kind = $kind; DurationMs = 10000 } |
             ConvertTo-Json -Compress | Set-Content -Path $req -Encoding UTF8
         # 纯 ASCII 命令行: 路径无中文时直接传; 有中文则用短 8.3 路径
@@ -582,6 +596,14 @@ function Invoke-CampusLogin([switch]$Quick) {
         $sr.Close(); $resp.Close()
         $msga = ''
         if ($text -match "msga='([^']*)'") { $msga = $Matches[1] }
+        # 网关返回 online 类提示(如 clientip online / ip already online) = 该 IP 已认证在线,
+        # 不是失败。视作成功, 避免误判拒绝而反复重试。
+        if ($msga -ne '' -and $msga -match 'online|已在线|already') {
+            $Script:LastDenyKind = $null
+            $Script:LastMsga = ''
+            Write-Log "网关提示已在线($msga), 视为登录成功"
+            return $true
+        }
         if ($msga -ne '') {   # msga 非空即网关拒绝(纯中文提示如'用户或密码不对'不含英文关键字)
             # 失败分类: credential=账号/密码错误(确定性,重试无用且可能撞锁号)
             #           gateway=其他网关拒绝(如人数/时段/余额,视策略而定)
