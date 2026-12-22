@@ -486,7 +486,7 @@ $form.Controls.Add($lblOtherTip)
 
 # ---- 开机WiFi策略: 让用户明确勾选与不勾选的效果 ----
 $chkAlways = New-Object System.Windows.Forms.CheckBox
-$chkAlways.Text = '开机自动重连校园网'
+$chkAlways.Text = '检测到校园网自动连接（强制）'
 $chkAlways.Left = (S 26); $chkAlways.Top = ($chkAlwaysY); $chkAlways.Width = ($W - (S 52)); $chkAlways.Height = (S 24)
 $chkAlways.Checked = $true
 $chkAlways.Font = [System.Drawing.Font]::new($FF_UI, (FS 11), [System.Drawing.FontStyle]::Regular, [System.Drawing.GraphicsUnit]::Pixel)
@@ -496,7 +496,7 @@ $chkAlways.Cursor = 'Hand'
 $form.Controls.Add($chkAlways)
 
 $lblAlwaysTip = New-Object System.Windows.Forms.Label
-$lblAlwaysTip.Text = "勾选后：每次开机都自动重连校园网并完成认证，稳定不掉线`n不勾选：按关机前的网络智能决策——上次连什么就恢复什么（适合宿舍另有个人热点 / 路由器的同学）"
+$lblAlwaysTip.Text = "勾选后：检测到校园网在范围内就强制自动连接并完成认证（开机、WiFi断了、从外面回来都会自动连）`n不勾选：按关机前的网络智能决策——上次连什么就恢复什么（适合宿舍另有个人热点 / 路由器的同学）"
 $lblAlwaysTip.Left = (S 30); $lblAlwaysTip.Top = ($chkTipY); $lblAlwaysTip.Width = ($W - (S 60)); $lblAlwaysTip.Height = (S 100)
 $lblAlwaysTip.ForeColor = $C_DIM
 $lblAlwaysTip.Font = [System.Drawing.Font]::new($FF_UI, (FS 9), [System.Drawing.FontStyle]::Regular, [System.Drawing.GraphicsUnit]::Pixel)
@@ -1109,7 +1109,7 @@ $btnInstall.Add_Click({
             }
         }
         if (-not $ssid) { $ssid = $preset.Wifi }
-        if ($ssid) { Log "✓ 校园WiFi  $ssid（开机自动重连）" 'ok' }
+        if ($ssid) { Log "✓ 校园WiFi  $ssid（检测到即强制自动连接）" 'ok' }
         else { Log '· 未检测到无线连接（可能是有线网）' }
 
         # 3. 认证方式: 自动探测 > 预设

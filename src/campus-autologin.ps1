@@ -541,6 +541,15 @@ function Get-LastWifiSsid {
     return ''
 }
 
+# 检测校园WiFi是否在扫描范围内(用于强制自动连接)
+function Test-CampusWifiInRange {
+    if (-not $Script:CampusWifiSsid) { return $false }
+    try {
+        $out = & netsh wlan show networks 2>$null | Out-String
+        return ($out -match [regex]::Escape($Script:CampusWifiSsid))
+    } catch { return $false }
+}
+
 function Try-ConnectCampusWifi {
     if (-not $Script:CampusWifiSsid) { return }
     try {
@@ -802,7 +811,16 @@ while ($true) {
                 }
                 Start-Sleep -Milliseconds 200
             } else {
-                Start-Sleep -Seconds $Script:AwaySleepSec
+                # 强制自动连接: 非在校时也定期扫描, 检测到校园WiFi在范围内就强制连接
+                # (解决: 从外面回来/WiFi断了之后守护不再重连的问题)
+                if ($Script:BootWifiAlways -and $Script:CampusWifiSsid -and (Get-Date) -ge $nextWifiTry) {
+                    if (Test-CampusWifiInRange) {
+                        Write-Log "检测到校园网WiFi '$($Script:CampusWifiSsid)' 在范围内, 强制自动连接"
+                        Try-ConnectCampusWifi
+                    }
+                    $nextWifiTry = (Get-Date).AddSeconds(20)
+                }
+                Start-Sleep -Seconds ([Math]::Min($Script:AwaySleepSec, 20))
             }
             continue
         }
