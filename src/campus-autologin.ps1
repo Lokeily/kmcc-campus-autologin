@@ -707,6 +707,7 @@ $script:credAlerted = $false
 $Script:LastDenyKind = $null
 $Script:LastMsga = ''
 $wasOnline = $null
+$nextRealCheck = [datetime]::MinValue   # 下一次真实HTTP确认时间(防假在线)
 $lastAway = $null
 $gwMissStreak = 0
 $nextWifiTry = [datetime]::MinValue
@@ -826,11 +827,23 @@ while ($true) {
         }
 
         if (Test-FastOnline) {
-            if ($null -eq $wasOnline -or -not $wasOnline) { Write-Log '网络在线' }
-            $wasOnline = $true
-            $consecutiveFails = 0
-            Start-Sleep -Milliseconds ([int]($Script:OnlineCheckSec * 1000))
-            continue
+            # 定期真实确认(每60秒): 防"TCP通但HTTP被劫持/不可达"的假在线
+            $realOk = $true
+            if ((Get-Date) -ge $nextRealCheck) {
+                $nextRealCheck = (Get-Date).AddSeconds(60)
+                if (-not (Test-RealOnline)) {
+                    Write-Log '探测通但HTTP不可达(疑似假在线/被劫持), 进入登录流程'
+                    $realOk = $false
+                }
+            }
+            if ($realOk) {
+                if ($null -eq $wasOnline -or -not $wasOnline) { Write-Log '网络在线' }
+                $wasOnline = $true
+                $consecutiveFails = 0
+                Start-Sleep -Milliseconds ([int]($Script:OnlineCheckSec * 1000))
+                continue
+            }
+            # 假在线: 不 continue, 继续往下走掉线处理(门户探测 -> 登录)
         }
 
         # 首次公网探测失败: 先探门户(内网仅 10ms)。
