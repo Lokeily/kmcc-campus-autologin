@@ -1050,6 +1050,7 @@ function Log([string]$msg, [string]$level) {
 
 # ================= 一键安装 =================
 $btnInstall.Add_Click({
+    $script:installStart = [DateTime]::Now
     $user = $tbUser.Text.Trim()
     $pwd = $tbPwd.Text
     if (-not $user) { Log '请填写上网账号' 'err'; return }
@@ -1220,7 +1221,9 @@ $btnInstall.Add_Click({
         }
         if ($netOk) {
             Set-Step 100 '安装完成 ✓'
-            Log ("✓ 安装完成，网络已连通（总耗时 {0} 秒）" -f [int](([DateTime]::Now - $script:installStart).TotalSeconds)) 'ok'
+            $elapsed = 0
+            if ($script:installStart) { $elapsed = [int](([DateTime]::Now - $script:installStart).TotalSeconds) }
+            Log "✓ 安装完成，网络已连通（总耗时 ${elapsed} 秒）" 'ok'
             Log '  提示: 以后修改密码后重新打开本软件一键安装即可, 配置自动保留' 'ok'
             Log '  掉线后约 0.45 秒自动重连，游戏不断线' 'ok'
             if (-not $form.IsDisposed) {
