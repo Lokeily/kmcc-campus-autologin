@@ -32,7 +32,7 @@ public static class DpiAwareHelper {
 $cfgPath = Join-Path $InstallDir 'config.json'
 $pauseFlagPath = Join-Path $InstallDir 'pause.flag'
 $daemonLogPath = Join-Path $InstallDir 'campus-autologin.log'
-$AppVersion = 'v1.1.5'
+$AppVersion = 'v1.2.0'
 
 # ===== 缩放: 按屏幕可用空间自适应(目标占 82% 高), 限制在 0.85~1.25 之间 =====
 $script:DesignW = 520
@@ -898,6 +898,13 @@ function Test-NewerVersion([string]$remote, [string]$local) {
 
 # 各版本更新要点(大版本首次运行展示)
 $changeLogs = @{
+    'v1.2.0' = @(
+        '⚡ 强制自动连接 — 检测到校园网 WiFi 在范围内就强制连接：WiFi 断了、从外面回来、开机都能自动连回',
+        '🔒 安全加固 — 守护脚本迁到 ProgramData 并设只读权限，堵住本地提权漏洞',
+        '📶 网络适配优化 — 安装时实测各探测目标自动选最快最稳的；门户优先判定 + 假在线防护，抢回更快更准',
+        '🎨 界面焕新 — 圆角窗口与阴影、填充式输入框（聚焦变色）、Tab 键顺序、启动自动聚焦密码框、小屏自适应',
+        '🛠 多项修复 — 开机黑框、安装完成报错、已在线误判、设置回显等问题'
+    )
     'v1.1.5' = @(
         '💊 状态胶囊面板 — 守护 / 网络状态一目了然，点击可看详情',
         '⏸ 暂停 / 恢复联网 — 一键让守护休息，12 小时后自动恢复',
