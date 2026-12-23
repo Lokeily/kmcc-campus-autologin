@@ -871,7 +871,13 @@ while ($true) {
             # 账号/密码被网关明确拒绝时立即停止抢回: 重试无用且连发请求会触发网关锁号
             if (-not $success -and $Script:LastDenyKind -eq 'credential') { break }
             if (-not $success -and $attempt -lt $Script:MaxFastRetry) {
-                Start-Sleep -Milliseconds ([int]($Script:FastRetryGap * 1000))
+                # 网络类错误(连接失败, 常发生在网络刚就绪瞬间): 若网络已通立即重试(省 500ms),
+                # 未通则按 FastRetryGap 等待
+                if ($Script:LastDenyKind -eq 'network' -and (Test-FastOnline)) {
+                    # 网络已就绪, 直接重试
+                } else {
+                    Start-Sleep -Milliseconds ([int]($Script:FastRetryGap * 1000))
+                }
             }
         }
         if ($success) {
