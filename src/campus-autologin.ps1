@@ -282,7 +282,8 @@ function Show-ToastNotification([string]$title, [string]$msg, [string]$kind) {
             } catch { }
             $tsArg = $short
         }
-        $cmd = 'powershell.exe -NoProfile -ExecutionPolicy Bypass -File "' + $tsArg + '" -RequestFile "' + $req + '"'
+        # -WindowStyle Hidden 必须带: 否则 /IT 交互任务会在桌面弹出黑色 PowerShell 控制台窗口
+        $cmd = 'powershell.exe -NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File "' + $tsArg + '" -RequestFile "' + $req + '"'
 
         # 只投递到"已输入密码进入桌面"的 Active 会话
         $user = Get-ActiveUserName
