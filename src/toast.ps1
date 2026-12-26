@@ -45,7 +45,7 @@ public class KmccToastForm : Form {
         get { var cp = base.CreateParams; cp.ExStyle |= 0x08000000; return cp; }
     }
 }
-'@ -ReferencedAssemblies System.Windows.Forms, System.Drawing | Out-Null
+'@ -ReferencedAssemblies System.Windows.Forms, System.Drawing -WarningAction SilentlyContinue | Out-Null
 
 # 单实例: 已有 Toast 在显示则静默退出, 避免叠窗
 $createdNew = $false

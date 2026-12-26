@@ -282,8 +282,13 @@ function Show-ToastNotification([string]$title, [string]$msg, [string]$kind) {
             } catch { }
             $tsArg = $short
         }
-        # -WindowStyle Hidden 必须带: 否则 /IT 交互任务会在桌面弹出黑色 PowerShell 控制台窗口
-        $cmd = 'powershell.exe -NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File "' + $tsArg + '" -RequestFile "' + $req + '"'
+        # 用 VBS 包装启动(真正无窗口): Win11 Windows Terminal 下 -WindowStyle Hidden 不可靠, 仍会弹黑框
+        # WScript.Shell.Run(..., 0, False) = 隐藏窗口 + 不等待, 进程完全不可见
+        $vbs = Join-Path $script:DataDir 'toast-launch.vbs'
+        $vbsCmd = 'powershell.exe -NoProfile -ExecutionPolicy Bypass -File "' + $tsArg + '" -RequestFile "' + $req + '"'
+        $vbsBody = 'Set ws = CreateObject("WScript.Shell")' + "`r`n" + 'ws.Run "' + $vbsCmd.Replace('"', '""') + '", 0, False'
+        [System.IO.File]::WriteAllText($vbs, $vbsBody, [System.Text.Encoding]::Unicode)
+        $cmd = 'wscript.exe //B //Nologo "' + $vbs + '"'
 
         # 只投递到"已输入密码进入桌面"的 Active 会话
         $user = Get-ActiveUserName
@@ -360,7 +365,11 @@ function Show-CredentialAlert([string]$msga) {
     if ($user) {
         try {
             $runAt = (Get-Date).AddMinutes(1).ToString('HH:mm')
-            $popup = 'powershell.exe -NoProfile -WindowStyle Hidden -EncodedCommand ' + $enc
+            $vbs2 = Join-Path $script:DataDir 'credalert-launch.vbs'
+            $vbsCmd2 = 'powershell.exe -NoProfile -WindowStyle Hidden -EncodedCommand ' + $enc
+            $vbsBody2 = 'Set ws = CreateObject("WScript.Shell")' + "`r`n" + 'ws.Run "' + $vbsCmd2 + '", 0, False'
+            [System.IO.File]::WriteAllText($vbs2, $vbsBody2, [System.Text.Encoding]::Unicode)
+            $popup = 'wscript.exe //B //Nologo "' + $vbs2 + '"'
             $null = & schtasks.exe /Create /F /TN 'CampusAutoLogin_CredAlert' /SC ONCE /ST $runAt /RU $user /IT /TR "$popup" 2>&1
             if ($LASTEXITCODE -eq 0) {
                 $null = & schtasks.exe /Run /TN 'CampusAutoLogin_CredAlert' 2>&1

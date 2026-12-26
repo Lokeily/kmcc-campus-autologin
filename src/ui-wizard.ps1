@@ -32,7 +32,7 @@ public static class DpiAwareHelper {
 $cfgPath = Join-Path $InstallDir 'config.json'
 $pauseFlagPath = Join-Path $InstallDir 'pause.flag'
 $daemonLogPath = Join-Path $InstallDir 'campus-autologin.log'
-$AppVersion = 'v1.2.0'
+$AppVersion = 'v1.2.1'
 
 # ===== 缩放: 按屏幕可用空间自适应(目标占 82% 高), 限制在 0.85~1.25 之间 =====
 $script:DesignW = 520
@@ -898,6 +898,10 @@ function Test-NewerVersion([string]$remote, [string]$local) {
 
 # 各版本更新要点(大版本首次运行展示)
 $changeLogs = @{
+    'v1.2.1' = @(
+        '🖤 修复开机黑框 — 连接提示改用无窗口方式启动，开机不再弹出 PowerShell 黑窗；同时消除 Add-Type 警告',
+        '（升级后请重新点一次「一键安装」使新版本部署生效，账号密码自动保留）'
+    )
     'v1.2.0' = @(
         '⚠ 重要：升级后请重新点一次「一键安装」——新版本守护脚本部署到系统目录（安全加固），重新安装后生效，账号密码自动保留',
         '⚡ 强制自动连接 — 检测到校园网 WiFi 在范围内就强制连接：WiFi 断了、从外面回来、开机都能自动连回',
