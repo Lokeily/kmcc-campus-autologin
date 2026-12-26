@@ -32,7 +32,7 @@ public static class DpiAwareHelper {
 $cfgPath = Join-Path $InstallDir 'config.json'
 $pauseFlagPath = Join-Path $InstallDir 'pause.flag'
 $daemonLogPath = Join-Path $InstallDir 'campus-autologin.log'
-$AppVersion = 'v1.2.1'
+$AppVersion = 'v1.2.2'
 
 # ===== 缩放: 按屏幕可用空间自适应(目标占 82% 高), 限制在 0.85~1.25 之间 =====
 $script:DesignW = 520
@@ -898,6 +898,10 @@ function Test-NewerVersion([string]$remote, [string]$local) {
 
 # 各版本更新要点(大版本首次运行展示)
 $changeLogs = @{
+    'v1.2.2' = @(
+        '🎨 弹窗文案优化 — 连接成功提示更精炼（显示 WiFi 名与用时）；密码错误/连接失败提示改为两行更易读',
+        '（升级后请重新点一次「一键安装」使新版本部署生效，账号密码自动保留）'
+    )
     'v1.2.1' = @(
         '🖤 修复开机黑框 — 连接提示改用无窗口方式启动，开机不再弹出 PowerShell 黑窗；同时消除 Add-Type 警告',
         '（升级后请重新点一次「一键安装」使新版本部署生效，账号密码自动保留）'

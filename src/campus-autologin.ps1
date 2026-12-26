@@ -904,7 +904,8 @@ while ($true) {
             if (-not $script:bootToastShown -and -not $script:sessionAtStart) {
                 $script:bootToastShown = $true
                 # 不直接弹: 开机时用户可能还没进桌面, 放进待发队列等登录后推送
-                $script:pendingToast = @{ Title = '校园网已连接 ✓'; Msg = "认证成功，网络已就绪 · 用时 ${grabMs}ms"; Kind = 'ok' }
+                $wifiTag = if ($Script:CampusWifiSsid) { ' · ' + $Script:CampusWifiSsid } else { '' }
+                $script:pendingToast = @{ Title = '校园网已连接'; Msg = "已自动登录${wifiTag} · 用时 ${grabMs}ms"; Kind = 'ok' }
                 Write-Log "[*] 连接成功(用时 ${grabMs}ms), 待用户登录进桌面后推送状态提示"
             }
         } else {
@@ -915,7 +916,7 @@ while ($true) {
                     Write-Log "[!] 账号或密码错误(msga=$($Script:LastMsga)), 自动登录暂停 ${Script:CredBackoffSec}s, 请在设置界面修正后保存"
                     if (Show-CredentialAlert $Script:LastMsga) { $script:credAlerted = $true }
                     # 同时排队状态提示(若弹窗因会话原因未送达, toast 是第二道提示; 未登录则等登录后推送)
-                    Queue-Toast '账号或密码错误' "网关已拒绝认证，自动登录已暂停 · 请打开软件核对账号密码后重新一键安装" 'err'
+                    Queue-Toast '账号或密码错误' "网关已拒绝认证，自动登录已暂停`n请打开软件核对账号密码后重新一键安装" 'err'
                 } else {
                     Write-Log "账号或密码错误未修正, 继续等待 (第 $consecutiveFails 次)"
                 }
@@ -932,7 +933,7 @@ while ($true) {
                 # 连续失败 3 次以上: 推送一次连接异常提示(告知可能原因与操作)
                 if ($consecutiveFails -eq 3) {
                     $hint = if ($Script:LastDenyKind -eq 'gateway') { '网关拒绝了登录（可能设备数已满或账号异常）' } else { '网络连接异常，请确认已连接校园网 WiFi 或网线' }
-                    Queue-Toast '校园网连接失败' "$hint · 程序仍在自动重试，也可打开软件查看诊断" 'warn'
+                    Queue-Toast '校园网连接失败' "$hint`n程序仍在自动重试，也可打开软件查看诊断" 'warn'
                 }
                 Start-Sleep -Seconds $backoff
             }
