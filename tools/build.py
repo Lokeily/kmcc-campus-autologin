@@ -5,12 +5,35 @@
   - 校园网助手-安装版.exe    (IExpress 自解压 + 图形向导)
 用法: python tools/build.py
 """
-import os, io, shutil, zipfile, base64, json, subprocess, time
+import argparse, atexit, os, io, shutil, zipfile, base64, json, subprocess, tempfile, time
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SRC  = os.path.join(ROOT, 'src')
-OUT  = os.path.join(ROOT, 'dist')
-TMP  = os.path.join(os.environ.get('TEMP', '.'), 'pkgbuild')
+parser = argparse.ArgumentParser(description='Build KMCC installer archives')
+parser.add_argument('--bat-only', action='store_true', help='Build only the BAT/ZIP package (also works outside Windows)')
+parser.add_argument('--output-dir', default=os.path.join(ROOT, 'dist'), help='Output directory (default: dist)')
+args = parser.parse_args()
+OUT = os.path.abspath(args.output_dir)
+iexpress = os.path.join(os.environ.get('SystemRoot', r'C:\Windows'), 'System32', 'iexpress.exe')
+if not args.bat_only and (os.name != 'nt' or not os.path.isfile(iexpress)):
+    parser.error('EXE build requires Windows with iexpress.exe; use --bat-only for BAT/ZIP only')
+TMP = tempfile.mkdtemp(prefix='kmcc-pkgbuild-')
+atexit.register(shutil.rmtree, TMP, ignore_errors=True)
+STAGE = os.path.join(TMP, 'staged')
+os.makedirs(STAGE)
+
+# Stable archive metadata: repeated BAT/ZIP builds from identical inputs are identical.
+def archive_write(zf, name, data):
+    info = zipfile.ZipInfo(name, date_time=(1980, 1, 1, 0, 0, 0))
+    info.compress_type = zipfile.ZIP_DEFLATED
+    info.create_system = 3
+    info.external_attr = 0o100644 << 16
+    zf.writestr(info, data)
+
+def publish(*paths):
+    os.makedirs(OUT, exist_ok=True)
+    for path in paths:
+        shutil.copy2(path, os.path.join(OUT, os.path.basename(path)))
 
 # 发布包只保留运行必需组件(命令行向导/调试工具不再打包, 源码仍在仓库)
 CORE = [
@@ -32,10 +55,6 @@ BLANK_CFG = {
     "OnlineCheckSec": 0.3, "FastRetryGap": 0.3,
 }
 
-os.makedirs(OUT, exist_ok=True)
-shutil.rmtree(TMP, ignore_errors=True)
-os.makedirs(TMP)
-
 payload = {}
 for name in CORE:
     p = os.path.join(SRC, name)
@@ -48,12 +67,12 @@ payload['config.json'] = json.dumps(BLANK_CFG, ensure_ascii=False, indent=2).enc
 buf = io.BytesIO()
 with zipfile.ZipFile(buf, 'w', zipfile.ZIP_DEFLATED) as zf:
     for name, data in payload.items():
-        zf.writestr(name, data)
+        archive_write(zf, name, data)
 b64zip = base64.b64encode(buf.getvalue()).decode('ascii')
 
 ps_bat = (
     '& { '
-    "$src='%~f0'; "
+    "$src=$env:CAMPUS_PKG_SOURCE; "
     "$raw=[IO.File]::ReadAllText($src); "
     "$tag='::'+'PAY'+'DATA::'; $endtag='::'+'END'+'PAYLOAD::'; "
     "$m=[regex]::Match($raw,'(?s)'+[regex]::Escape($tag)+'(.*?)'+[regex]::Escape($endtag)); "
@@ -78,22 +97,35 @@ ps_bat = (
     "if($backup){ Move-Item -LiteralPath $backup -Destination $dir -Force }; exit 1 }; "
     "if($backup){ Remove-Item -LiteralPath $backup -Recurse -Force -ErrorAction SilentlyContinue }; "
     "Write-Host 'Installed OK'; "
-    "if('%~1' -ne 'test'){ Start-Process -FilePath ([IO.Path]::Combine($dir,'setup-wizard.bat')) } "
+    "if($env:CAMPUS_PKG_MODE -ne 'test'){ "
+    "$q=[char]34; $launcher=[IO.Path]::Combine($dir,'ui-wizard.ps1'); "
+    "if(-not (Test-Path -LiteralPath $launcher)){ Write-Host 'ERROR: launcher missing'; exit 1 }; "
+    "$launchArgs='-NoProfile -ExecutionPolicy Bypass -File '+$q+$launcher+$q+' -InstallDir '+$q+$dir+$q; "
+    "Start-Process -FilePath 'powershell.exe' -ArgumentList $launchArgs } "
     '}'
 )
 bat_text = (
     '@echo off\r\n'
+    'setlocal\r\n'
+    'set "CAMPUS_PKG_SOURCE=%~f0"\r\n'
+    'set "CAMPUS_PKG_MODE=%~1"\r\n'
     'title Campus Network Auto Login - Installer\r\n'
     'powershell.exe -NoProfile -ExecutionPolicy Bypass -Command "' + ps_bat + '"\r\n'
     'exit /b\r\n'
     '::PAYDATA::\r\n' + b64zip + '\r\n::ENDPAYLOAD::\r\n'
 )
-bat_path = os.path.join(OUT, u'KMCC校园网无感连接-一键安装.bat')
+bat_path = os.path.join(STAGE, u'KMCC校园网无感连接-一键安装.bat')
 open(bat_path, 'wb').write(bat_text.encode('ascii'))
 
-zip_path = os.path.join(OUT, u'KMCC校园网无感连接-一键安装.zip')
+zip_path = os.path.join(STAGE, u'KMCC校园网无感连接-一键安装.zip')
 with zipfile.ZipFile(zip_path, 'w', zipfile.ZIP_DEFLATED) as z:
-    z.write(bat_path, u'KMCC校园网无感连接-一键安装.bat')
+    archive_write(z, u'KMCC校园网无感连接-一键安装.bat', open(bat_path, 'rb').read())
+
+if args.bat_only:
+    publish(bat_path, zip_path)
+    print('BAT/ZIP OK; EXE intentionally skipped (--bat-only)')
+    print('Credentials embedded: NONE (blank template)')
+    raise SystemExit(0)
 
 # ---------- 2) 图形版 .exe ----------
 d = {}
@@ -205,13 +237,15 @@ exe_tmp = os.path.join(TMP, 'campus_gui.exe')
 if os.path.exists(exe_tmp):
     os.remove(exe_tmp)
 build_start = time.time()
-subprocess.run(['C:\\Windows\\System32\\iexpress.exe', '/N', '/Q', os.path.join(TMP, 'gui.sed')], check=False)
+subprocess.run([iexpress, '/N', '/Q', os.path.join(TMP, 'gui.sed')], check=True, timeout=120)
 time.sleep(3)
 if os.path.exists(exe_tmp) and os.path.getmtime(exe_tmp) >= build_start - 5:
-    shutil.copy2(exe_tmp, os.path.join(OUT, u'KMCC校园网无感连接-安装版.exe'))
+    exe_path = os.path.join(STAGE, u'KMCC校园网无感连接-安装版.exe')
+    shutil.copy2(exe_tmp, exe_path)
+    publish(bat_path, zip_path, exe_path)
     print('EXE OK:', os.path.getsize(exe_tmp))
 else:
-    print('EXE FAILED: iexpress 未生成新包(需要 Windows 自带 iexpress.exe), 请勿发布旧 dist!')
+    raise SystemExit('EXE FAILED: iexpress 未生成新包，原输出目录未更新')
 
 print('BAT OK:', os.path.getsize(bat_path))
 print('ZIP OK:', os.path.getsize(zip_path))

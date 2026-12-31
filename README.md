@@ -197,7 +197,7 @@ DDDDD={账号}&upass={变换后密码}&R1=0&R2=1&para=00&0MKKey=123456&v6ip=
 |---|---|---|
 | `PortalUrl` | — | 认证页地址（杨林校区默认 `http://172.26.3.3/0.htm`，海源校区 `http://192.168.0.2/0.htm`，由校区选择自动填入） |
 | `Account` | — | 上网账号（学号/工号） |
-| `Password` | — | 上网密码。**以 `dpapi:` 前缀加密存储**（DPAPI LocalMachine，绑定本机）——配置文件被拷到其他电脑无法解密，需重新输入密码；旧版明文配置仍兼容 |
+| `Password` | — | 上网密码。正常情况下以 `dpapi:` 前缀加密存储（DPAPI LocalMachine，绑定本机，不等于同机用户隔离）；旧版明文配置仍兼容，当前向导若加密失败可能以明文保存，请勿分享 `config.json` |
 | `PasswordMode` | `md5` | `md5` 或 `plain`（明文） |
 | `AuthPid` | `2` | MD5 变换参数（自动探测） |
 | `Calg` | `12345678` | MD5 变换参数（自动探测） |
@@ -296,9 +296,19 @@ python tools/build.py
 ```
 
 打包脚本会：
-- 把 `src/` 全部脚本编码进单文件 `.bat`（内嵌 zip，无需解压）
-- 用 Windows 自带 `iexpress.exe` 生成自解压 `.exe`（内含图形向导）
-- 打包时使用**空白配置模板**，不会泄露任何人的账号密码
+- 把 `src/` 中必要的运行组件、图形向导和空白配置编码进单文件 `.bat`，另生成对应 ZIP
+- 在 Windows 上用系统自带的 `iexpress.exe` 生成自解压 `.exe`（内含图形向导）
+- 打包时使用**空白配置模板**，不读取本机的 `config.json` 或账号密码
+- 完整构建失败时返回非零退出码，并在生成成功之前不覆盖原有输出文件。发布时请使用新的输出目录，避免误上传旧安装包。
+
+仅验证 BAT/ZIP（Linux、macOS、Windows 均可；不生成 EXE，不进行校园网登录）：
+
+```bash
+python tools/build.py --bat-only --output-dir build-check
+python -m unittest discover -s tests -v
+```
+
+完整 EXE 构建需在 Windows 上执行，不传 `--bat-only`。测试仅检查归档结构、空白凭据、可重复打包和安装器离线解包；正式发布前仍需真机检查图形向导、升级和卸载流程。
 
 ---
 

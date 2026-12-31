@@ -1,0 +1,49 @@
+name: Installer packaging checks
+on:
+  push:
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  archive:
+    strategy:
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m unittest discover -s tests -v
+  windows-bat-smoke:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Verify extracted package and config preservation (no login)
+        shell: powershell
+        run: |
+          $out = Join-Path $env:RUNNER_TEMP 'kmcc smoke package'
+          python tools/build.py --bat-only --output-dir $out
+          if ($LASTEXITCODE -ne 0) { throw 'Packaging failed' }
+          $env:CAMPUS_INSTALL_DIR = Join-Path $env:RUNNER_TEMP 'kmcc smoke install'
+          $installer = Get-ChildItem -LiteralPath $out -Filter '*.bat' | Select-Object -First 1
+          & $installer.FullName test
+          if ($LASTEXITCODE -ne 0) { throw 'BAT extraction failed' }
+          $cfgPath = Join-Path $env:CAMPUS_INSTALL_DIR 'config.json'
+          $cfg = Get-Content -LiteralPath $cfgPath -Raw | ConvertFrom-Json
+          if ($cfg.Account -or $cfg.Password -or $cfg.PortalUrl) { throw 'Package credentials must be blank' }
+          $cfg.Account = 'offline-regression-marker'
+          $cfg | ConvertTo-Json | Set-Content -LiteralPath $cfgPath -Encoding UTF8
+          & $installer.FullName test
+          if ($LASTEXITCODE -ne 0) { throw 'BAT reinstall failed' }
+          $cfg = Get-Content -LiteralPath $cfgPath -Raw | ConvertFrom-Json
+          if ($cfg.Account -ne 'offline-regression-marker') { throw 'Existing config was not preserved' }
+          foreach ($file in @('ui-wizard.ps1', 'campus-autologin.ps1', 'setup-task.ps1')) {
+            if (-not (Test-Path -LiteralPath (Join-Path $env:CAMPUS_INSTALL_DIR $file))) {
+              throw "Missing installed script: $file"
+            }
+          }
