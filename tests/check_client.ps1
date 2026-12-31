@@ -1,0 +1,48 @@
+﻿#Requires -Version 5.1
+$ErrorActionPreference='Stop'
+$repo=Split-Path -Parent $PSScriptRoot
+. (Join-Path $repo 'src\client-helpers.ps1')
+. (Join-Path $repo 'src\security-helpers.ps1')
+function Assert-True([bool]$ok,[string]$msg){if(-not $ok){throw $msg}}
+function Assert-Throws([scriptblock]$action,[string]$msg){
+    $failed=$false
+    try{&$action|Out-Null}catch{$failed=$true}
+    Assert-True $failed $msg
+}
+Assert-True (Get-CampusInputValidation 'test-user' 'test-pass' '' ).Valid 'blank optional portal rejected'
+Assert-True (Get-CampusInputValidation 'test-user' 'test-pass' '127.0.0.1/0.htm' -RequirePortal).Valid 'HTTP portal shorthand rejected'
+Assert-True (-not (Get-CampusInputValidation '' 'test-pass' '').Valid) 'blank username accepted'
+Assert-True (-not (Get-CampusInputValidation 'test-user' '' '').Valid) 'blank password accepted'
+Assert-True (-not (Get-CampusInputValidation 'test-user' 'test-pass' 'file:///tmp/test').Valid) 'invalid scheme accepted'
+Assert-True (-not (Get-CampusInputValidation 'test-user' 'test-pass' 'http://u:p@example.invalid/').Valid) 'userinfo accepted'
+Assert-True (-not (Get-CampusInputValidation 'test-user' 'test-pass' '' -RequirePortal).Valid) 'missing required portal accepted'
+$tmp=Join-Path $env:RUNNER_TEMP ('kmcc-client-fixture-'+[guid]::NewGuid().ToString('N'))
+try{
+    New-Item -ItemType Directory -Path $tmp|Out-Null
+    $now=Get-Date
+    $empty=Get-CampusLocalMetrics $tmp $now
+    Assert-True ($null -eq $empty.Drops -and -not $empty.Alive) 'missing metrics made up'
+    @{UpdatedAt=$now.AddMinutes(-1).ToString('o');StatsDay=$now.ToString('yyyy-MM-dd');DropsToday=2;AvgGrabMs=480;LastWifiSsid='PRIVATE-SSID-fixture'} |
+        ConvertTo-Json | Set-Content -LiteralPath (Join-Path $tmp 'runtime-state.json')
+    @{PausedAt=$now.AddHours(-2).ToString('o')} | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $tmp 'pause.flag')
+    $metric=Get-CampusLocalMetrics $tmp $now
+    Assert-True ($metric.Alive -and $metric.Paused -and $metric.Drops -eq 2 -and $metric.AvgMs -eq 480) 'metrics wrong'
+    @{UpdatedAt=$now.AddMinutes(10).ToString('o');StatsDay=$now.AddDays(-1).ToString('yyyy-MM-dd');DropsToday=99;AvgGrabMs=900} |
+        ConvertTo-Json | Set-Content -LiteralPath (Join-Path $tmp 'runtime-state.json')
+    $metric=Get-CampusLocalMetrics $tmp $now
+    Assert-True (-not $metric.Alive -and $null -eq $metric.Drops) 'future or stale metrics accepted'
+    $cfg=Join-Path $tmp 'config.json'
+    $password=Protect-CampusPassword 'PRIVATE-PASS-fixture'
+    Save-CampusClientConfig $cfg @{Account='PRIVATE-USER-fixture';Password=$password;PortalUrl='http://private.example.invalid'}
+    $before=Get-Content -LiteralPath $cfg -Raw
+    Assert-Throws { Save-CampusClientConfig $cfg @{Account='x';Password='plain'} } 'plaintext password allowed'
+    Assert-True ((Get-Content -LiteralPath $cfg -Raw) -ceq $before) 'failed save changed previous config'
+    Save-CampusClientConfig $cfg @{Account='new';Password=$password}
+    Assert-True ((Get-Content -LiteralPath $cfg -Raw | ConvertFrom-Json).Account -eq 'new') 'replacement config failed'
+    '登录被网关拒绝 PRIVATE-USER-fixture PRIVATE-PASS-fixture http://private.example.invalid','重连成功 PRIVATE-SSID-fixture' |
+        Set-Content -LiteralPath (Join-Path $tmp 'campus-autologin.log') -Encoding UTF8
+    $text=Get-CampusDiagnosticText $tmp 'v1.3.0' '公网可达' $now
+    Assert-True ($text -notmatch 'PRIVATE-|private\.example|http://|diag_fixture|dpapi:') 'diagnostic disclosed raw data'
+    Assert-True ($text -match '认证被拒绝：1') 'diagnostic event count missing'
+}finally{Remove-Item -LiteralPath $tmp -Recurse -Force -ErrorAction SilentlyContinue}
+Write-Output 'Client validation, local metrics, atomic protected config, and privacy-safe diagnostics passed offline.'

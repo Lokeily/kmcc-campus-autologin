@@ -1,5 +1,7 @@
 """Build and inspect the Windows self-extracting installer without executing it."""
+import argparse
 import base64
+import hashlib
 import json
 from pathlib import Path
 import struct
@@ -33,9 +35,13 @@ def find_cab(pe):
 
 def main():
     assert sys.platform == 'win32', 'IExpress check must run on Windows'
+    parser = argparse.ArgumentParser()
+    parser.add_argument('--output-dir', type=Path)
+    parser.add_argument('--smoke-dir', type=Path)
+    args = parser.parse_args()
     with tempfile.TemporaryDirectory(prefix='kmcc-iexpress-test-') as tmp:
         root = Path(tmp)
-        out = root / 'output'
+        out = args.output_dir or (root / 'output')
         subprocess.run(
             [sys.executable, str(ROOT / 'tools' / 'build.py'), '--output-dir', str(out)],
             check=True, timeout=150,
@@ -53,7 +59,7 @@ def main():
         expected = {
             'campus-autologin.ps1', 'setup-task.ps1', 'uninstall.ps1',
             'elevate.ps1', 'install-admin.bat', 'ui-wizard.ps1', 'toast.ps1',
-            '使用说明.txt', 'config.json', 'security-helpers.ps1',
+            '使用说明.txt', 'config.json', 'security-helpers.ps1', 'client-helpers.ps1',
         }
         assert set(payload) == expected
         for name, encoded in payload.items():
@@ -63,6 +69,13 @@ def main():
                 assert [cfg[key] for key in ('Account', 'Password', 'PortalUrl')] == ['', '', '']
             else:
                 assert data == (ROOT / 'src' / name).read_bytes(), name
+        if args.smoke_dir:
+            args.smoke_dir.mkdir(parents=True, exist_ok=False)
+            for name, encoded in payload.items():
+                (args.smoke_dir / name).write_bytes(base64.b64decode(encoded, validate=True))
+        if args.output_dir:
+            digest = hashlib.sha256(exe.read_bytes()).hexdigest()
+            (out / 'EXE-SHA256.txt').write_text(digest+'  '+exe.name+'\n', encoding='utf-8')
         print('Real IExpress EXE built, embedded CAB extracted; all source bytes and blank config verified.')
 
 
