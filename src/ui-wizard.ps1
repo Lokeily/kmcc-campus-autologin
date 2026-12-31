@@ -309,7 +309,7 @@ try { Add-Content $bootLog '3-form-created' } catch { }
 $W=(S 460)
 
 $header=New-Object System.Windows.Forms.Panel
-$header.Dock='Top'; $header.Height=(S 92)
+$header.Dock='None'; $header.Height=(S 92)
 $header.BackColor=[System.Drawing.Color]::FromArgb(15,43,80)
 $brand=New-UiLabel 'KMCC  校园网无感连接' 18 $true ([System.Drawing.Color]::White)
 $brand.SetBounds((S 24),(S 8),(S 405),(S 42))
@@ -320,7 +320,7 @@ $subtitle.SetBounds((S 26),(S 52),(S 405),(S 28))
 $header.Controls.Add($subtitle)
 . (Join-Path $PSScriptRoot 'client-glass.ps1')
 $viewport=New-Object CampusViewport
-$viewport.Dock='Fill'; $viewport.BackColor=$C_BG
+$viewport.Dock='None'; $viewport.BackColor=$C_BG
 $form.Controls.Add($viewport); $form.Controls.Add($header)
 $canvas=New-Object System.Windows.Forms.Panel
 $canvas.BackColor=$C_BG
@@ -910,12 +910,14 @@ function Fit-Window {
     $oldWide=$script:isWideLayout
     $canvas.SuspendLayout();$configCard.SuspendLayout();$statusCard.SuspendLayout();$toolsCard.SuspendLayout()
     try{
-        $width=[Math]::Max((S 320),$viewport.ClientSize.Width-[System.Windows.Forms.SystemInformation]::VerticalScrollBarWidth-2)
+        $width=[Math]::Max((S 320),$form.ClientSize.Width-[System.Windows.Forms.SystemInformation]::VerticalScrollBarWidth-2)
         $wide=$width -ge (S 660);$script:isWideLayout=$wide
         $pad=if($wide){S 26}else{S 14}
         $cw=[Math]::Min((S 880),$width-2*$pad);$left=[int](($width-$cw)/2)
         $inset=if($wide){S 24}else{S 16};$inner=$cw-2*$inset
-        $header.Height=if($wide){S 76}else{S 112}
+        $headH=if($wide){S 76}else{S 112}
+        $header.SetBounds(0,0,$form.ClientSize.Width,$headH)
+        $viewport.SetBounds(0,$headH,$form.ClientSize.Width,([Math]::Max(1,$form.ClientSize.Height-$headH)))
         $brandMark.SetBounds($left,(S 15),(S 38),(S 38));Set-RoundRegion $brandMark (S 20)
         $brand.SetBounds(($left+(S 48)),(S 9),(S 165),(S 31));$subtitle.SetBounds(($left+(S 49)),(S 38),(S 132),(S 16))
         $themeButton.SetBounds(($left+$cw-(S 102)),(S 19),(S 102),(S 32))
@@ -1529,7 +1531,7 @@ $form.AcceptButton=$null
 $tbUser.TabIndex=0;$tbPwd.TabIndex=0;$cbCampus.TabIndex=0;$tbOther.TabIndex=1
 $chkAlways.TabIndex=4;$btnInstall.TabIndex=5
 $viewport.TrackKeyboard($canvas)
-$viewport.Add_Resize({ if ($form.Visible) { Fit-Window } })
+$form.Add_ClientSizeChanged({ if ($form.Visible) { Fit-Window } })
 Fit-Window
 $form.Add_Shown({ try{[void]$script:nav['Overview'].Focus()}catch{} })
 $form.Add_Activated({if(-not $offlineSmoke -and ($script:appearance -eq 'System' -or [System.Windows.Forms.SystemInformation]::HighContrast -or $script:airTone -eq 'Contrast')){Apply-AirTheme}})
@@ -1555,13 +1557,13 @@ if ($offlineSmoke) {
                 if($env:GITHUB_ACTIONS -eq 'true' -and [CampusSignalSurface]::GetForegroundWindow() -eq $form.Handle){
                     $screen=[System.Windows.Forms.Screen]::FromControl($form).Bounds
                     if($screen.Contains($form.Bounds)){
-                        $desk=[System.Drawing.Bitmap]::new($form.Width,$form.Height)
+                        $desk=[System.Drawing.Bitmap]::new($form.ClientSize.Width,$form.ClientSize.Height)
                         try{
                             $dc=[System.Drawing.Graphics]::FromImage($desk)
-                            try{$dc.CopyFromScreen($form.Left,$form.Top,0,0,$desk.Size)}finally{$dc.Dispose()}
+                            try{$origin=$form.PointToScreen([System.Drawing.Point]::Empty);$dc.CopyFromScreen($origin.X,$origin.Y,0,0,$desk.Size)}finally{$dc.Dispose()}
                             # Reject blank/occluded frames: compare the known window background away from child controls.
                             $sample=$form.PointToScreen([System.Drawing.Point]::new(3,3))
-                            $pixel=$desk.GetPixel(($sample.X-$form.Left),($sample.Y-$form.Top))
+                            $pixel=$desk.GetPixel(($sample.X-$origin.X),($sample.Y-$origin.Y))
                             if([Math]::Abs($pixel.R-$form.BackColor.R)+[Math]::Abs($pixel.G-$form.BackColor.G)+[Math]::Abs($pixel.B-$form.BackColor.B) -lt 16){
                                 $bitmap.Dispose();$bitmap=$desk;$desk=$null;$captureModes[$name]='Windows desktop'
                             }
@@ -1573,7 +1575,7 @@ if ($offlineSmoke) {
         }
         Assert-Smoke $form.Visible 'Actual WinForms form did not show'
         $script:appearance='Light';Apply-AirTheme
-        $form.ClientSize=[System.Drawing.Size]::new((S 960),(S 695))
+        $form.Location=[System.Drawing.Point]::new(($wa.Left+7),($wa.Top+4));$form.ClientSize=[System.Drawing.Size]::new(([Math]::Min((S 960),$wa.Width-40)),([Math]::Min((S 695),$wa.Height-54)))
         Switch-AirPage 'Overview'
         Assert-Smoke ($script:isWideLayout -and $hero.Visible -and $statusCard.Visible -and -not $configCard.Visible -and -not $toolsCard.Visible) 'Overview hierarchy'
         Assert-Smoke ($hero.Bottom -lt $statusCard.Top -and $brand.Right -lt $navBar.Left -and $navBar.Right -lt $themeButton.Left) 'Wide layout overlap'
@@ -1601,6 +1603,9 @@ if ($offlineSmoke) {
         Save-UiRender 'client-dark.png'
         $form.ClientSize=[System.Drawing.Size]::new((S 485),(S 575));Fit-Window
         Assert-Smoke (-not $script:isWideLayout -and $navBar.Top -gt $brand.Bottom -and $btnPause.Bottom -lt $statusCard.Height) 'Narrow hierarchy'
+        Assert-Smoke ($navBar.Bottom -le $header.ClientSize.Height -and $viewport.Top -ge $header.Bottom) 'Navigation clipped or covered by viewport'
+        $navCenter=$form.PointToClient($navBar.PointToScreen([System.Drawing.Point]::new(12,10)))
+        Assert-Smoke ($form.GetChildAtPoint($navCenter) -eq $header) 'Viewport occluded compact navigation'
         Assert-Smoke ($viewport.NeedsScroll) 'Scroll unreachable'
         $viewport.MoveBy((S 80));Assert-Smoke ($viewport.ScrollOffset -gt 0 -and $canvas.Top -lt 0) 'Vertical scroll does not move content'
         $viewport.ScrollToTop()
