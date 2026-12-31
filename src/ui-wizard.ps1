@@ -1023,7 +1023,7 @@ function Fit-Window {
         $inset=if($wide){S 25}else{S 18}
         $inner=$cw-2*$inset
         $header.Material='sidebar';$header.Invalidate()
-        $header.SetBounds(0,0,($(if($wide){$rail}else{$fullW})),($(if($wide){$fullH}else{$headH})))
+        $header.SetBounds(0,0,$rail,$fullH)
         $viewport.SetBounds($rail,$headH,$available,([Math]::Max(1,$fullH-$headH-$bandH)))
         $operationBand.Visible=$bandH -gt 0
         $operationBand.SetBounds(($rail+$pad),($fullH-$bandH),([Math]::Max(1,$available-$pad*2)),([Math]::Max(1,$bandH)))
