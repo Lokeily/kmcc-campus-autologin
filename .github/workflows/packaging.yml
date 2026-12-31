@@ -57,3 +57,10 @@ jobs:
           python-version: '3.12'
       - name: Build IExpress EXE and inspect embedded cabinet (no execution)
         run: python tests/check_iexpress.py
+  windows-security:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verify security controls offline
+        shell: powershell
+        run: ./tests/check_security.ps1

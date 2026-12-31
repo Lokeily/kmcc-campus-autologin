@@ -53,7 +53,7 @@ def main():
         expected = {
             'campus-autologin.ps1', 'setup-task.ps1', 'uninstall.ps1',
             'elevate.ps1', 'install-admin.bat', 'ui-wizard.ps1', 'toast.ps1',
-            '使用说明.txt', 'config.json',
+            '使用说明.txt', 'config.json', 'security-helpers.ps1',
         }
         assert set(payload) == expected
         for name, encoded in payload.items():

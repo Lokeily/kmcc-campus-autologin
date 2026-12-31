@@ -12,30 +12,6 @@ $ProgressPreference    = 'SilentlyContinue'
 $dir    = $PSScriptRoot
 $log    = Join-Path $dir 'install-log.txt'
 
-# ===== 安全加固: 可执行脚本部署到 %ProgramData%\CampusAutoLogin 并设只读 =====
-# 原因: 任务以 SYSTEM 运行, 若脚本放在用户可写的 %LOCALAPPDATA%, 普通用户可替换脚本
-#       => 下次任务触发即以 SYSTEM 执行任意代码(本地提权漏洞)。故脚本必须放管理员拥有的目录。
-# 数据(config/日志/状态/pause)仍留在用户目录(用户与 SYSTEM 都需读写), 由 data-path.txt 指路。
-$secDir = Join-Path $env:ProgramData 'CampusAutoLogin'
-try {
-    if (-not (Test-Path $secDir)) { New-Item -ItemType Directory -Path $secDir -Force | Out-Null }
-    foreach ($f in @('campus-autologin.ps1', 'toast.ps1', 'setup-task.ps1', 'uninstall.ps1', 'elevate.ps1', 'install-admin.bat')) {
-        $src = Join-Path $dir $f
-        if (Test-Path $src) { Copy-Item $src (Join-Path $secDir $f) -Force -ErrorAction Stop }
-    }
-    # 数据目录指针(纯文本, 只读): 告诉以 SYSTEM 运行的守护真实数据在哪
-    Set-Content -Path (Join-Path $secDir 'data-path.txt') -Value $dir -Encoding UTF8 -ErrorAction Stop
-    # ACL: 移除继承, 管理员/SYSTEM 完全控制, 普通用户仅读+执行(无法篡改脚本)
-    $null = & icacls.exe $secDir /inheritance:r /grant:r 'Administrators:(OI)(CI)F' 'SYSTEM:(OI)(CI)F' 'Users:(OI)(CI)RX' 2>&1
-    Log "    脚本部署到: $secDir (Users 只读)"
-} catch {
-    Log "    [!] 部署到 ProgramData 失败: $($_.Exception.Message)"
-    Log '    [!] 回退到用户目录运行(功能可用, 但存在提权风险, 建议以管理员重装)'
-    $secDir = $dir
-}
-
-$script = Join-Path $secDir 'campus-autologin.ps1'
-
 function Log([string]$m) {
     $line = "[$(Get-Date -Format 'yyyy-MM-dd HH:mm:ss')] $m"
     if (-not $Quiet) { Write-Host $m }
@@ -51,6 +27,43 @@ $pr = New-Object Security.Principal.WindowsPrincipal($id)
 $isAdmin = $pr.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
 Log "管理员权限 = $isAdmin"
 if (-not $isAdmin) { Log '[X] 非管理员，终止'; exit 1 }
+
+# 检查权限通过后才部署；任一权限/文件校验失败即终止，不注册未验证的任务。
+$previousErrorAction = $ErrorActionPreference
+try {
+    $ErrorActionPreference = 'Stop'
+    . (Join-Path $PSScriptRoot 'security-helpers.ps1')
+    $commonData = [Environment]::GetFolderPath([Environment+SpecialFolder]::CommonApplicationData)
+    if (-not $commonData) { throw '系统安装目录不可用。' }
+    $root = Join-Path $commonData 'CampusAutoLogin'
+    $installFiles = @('campus-autologin.ps1', 'toast.ps1', 'setup-task.ps1', 'uninstall.ps1', 'elevate.ps1', 'install-admin.bat', 'security-helpers.ps1')
+    foreach ($f in $installFiles) {
+        if (-not (Test-Path -LiteralPath (Join-Path $dir $f) -PathType Leaf)) { throw '安装文件不完整，请重新解包。' }
+    }
+    # 使用独立的新目录，全部文件与权限确认后才切换任务；原目录不在失败时被覆盖。
+    Set-CampusSecureDirectory $root
+    $secDir = Join-Path $root ('package-' + [guid]::NewGuid().ToString('N'))
+    Set-CampusSecureDirectory $secDir
+    foreach ($f in $installFiles) {
+        $target = Join-Path $secDir $f
+        Copy-Item -LiteralPath (Join-Path $dir $f) -Destination $target -ErrorAction Stop
+        Add-CampusSecureFile $target
+    }
+    $pointer = Join-Path $secDir 'data-path.txt'
+    Set-Content -LiteralPath $pointer -Value $dir -Encoding UTF8 -ErrorAction Stop
+    Add-CampusSecureFile $pointer
+    Assert-CampusSecureAcl $secDir
+    foreach ($f in ($installFiles + 'data-path.txt')) {
+        Assert-CampusSecureAcl (Join-Path $secDir $f)
+    }
+    $script = Join-Path $secDir 'campus-autologin.ps1'
+    Log '[OK] 系统安装目录与文件权限已确认。'
+} catch {
+    Log '[X] 未能安全部署到系统目录，安装已取消。请以管理员身份重新运行完整安装包。'
+    exit 1
+} finally {
+    $ErrorActionPreference = $previousErrorAction
+}
 
 if (-not (Test-Path $script)) { Log "[X] 找不到主程序 $script"; exit 1 }
 Log "主程序存在: $script"
@@ -108,8 +121,8 @@ if ($removedN -gt 0) { Log "[*] 已清理旧版冗余组件 $removedN 个" }
 # 创建任务
 Log '[*] 正在注册系统级任务 ...'
 try {
-    $action = New-ScheduledTaskAction -Execute 'powershell.exe' `
-        -Argument ('-NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File "' + $script + '"')
+    $actionArgs = '-NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File "' + $script + '"'
+    $action = New-ScheduledTaskAction -Execute 'powershell.exe' -Argument $actionArgs
     $trigger = New-ScheduledTaskTrigger -AtStartup
     $principal = New-ScheduledTaskPrincipal -UserId 'SYSTEM' -LogonType ServiceAccount -RunLevel Highest
     $settings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries `
@@ -122,12 +135,15 @@ try {
     Log "Register 返回: $result"
 } catch {
     Log "[X] 注册异常: $($_.Exception.Message)"
+    exit 1
 }
 
 # 验证任务是否真的创建成功
 Start-Sleep -Milliseconds 500
 $check = Get-ScheduledTask -TaskName 'CampusAutoLogin' -ErrorAction SilentlyContinue
-if ($check) {
+if ($check -and @($check.Actions).Count -eq 1 -and
+    $check.Actions[0].Execute -eq 'powershell.exe' -and $check.Actions[0].Arguments -ceq $actionArgs -and
+    [string]$check.Principal.UserId -in @('SYSTEM','NT AUTHORITY\SYSTEM','S-1-5-18')) {
     Log "[OK] 任务已确认存在: State=$($check.State) User=$($check.Principal.UserId)"
     # 移除启动文件夹里的用户级 VBS，避免重复
     $startupVbs = Join-Path $env:APPDATA 'Microsoft\Windows\Start Menu\Programs\Startup\CampusAutoLogin.vbs'
