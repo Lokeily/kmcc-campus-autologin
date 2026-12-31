@@ -128,7 +128,7 @@ function Save-CampusClientConfig([string]$Path, $Config) {
     $temp=Join-Path $dir ('config-'+[guid]::NewGuid().ToString('N')+'.tmp')
     try {
         $Config | ConvertTo-Json -Depth 6 | Set-Content -LiteralPath $temp -Encoding UTF8 -ErrorAction Stop
-        if (Test-Path -LiteralPath $Path -PathType Leaf) { [IO.File]::Replace($temp,$Path,$null) }
+        if (Test-Path -LiteralPath $Path -PathType Leaf) { [IO.File]::Replace($temp,$Path,[System.Management.Automation.Language.NullString]::Value) }
         else { [IO.File]::Move($temp,$Path) }
     } finally {
         if (Test-Path -LiteralPath $temp) { Remove-Item -LiteralPath $temp -Force -ErrorAction SilentlyContinue }

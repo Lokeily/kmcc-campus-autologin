@@ -17,6 +17,7 @@ foreach ($name in @('security-helpers.ps1','client-helpers.ps1','setup-task.ps1'
     $tokens = $null
     $errors = $null
     [void][Management.Automation.Language.Parser]::ParseFile((Join-Path $root "src\$name"), [ref]$tokens, [ref]$errors)
+    if ($errors.Count -gt 0) { $errors | ForEach-Object { Write-Output ("Parse error line "+$_.Extent.StartLineNumber+": "+$_.Message) } }
     Assert-True ($errors.Count -eq 0) "Invalid PowerShell syntax: $name"
 }
 

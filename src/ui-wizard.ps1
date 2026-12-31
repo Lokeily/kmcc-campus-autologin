@@ -257,8 +257,8 @@ $C_WARN    = [System.Drawing.Color]::FromArgb(246, 186, 76)
 $C_ERR     = [System.Drawing.Color]::FromArgb(246, 106, 106)
 $C_INFO    = [System.Drawing.Color]::FromArgb(118, 178, 246)
 $C_DIM     = [System.Drawing.Color]::FromArgb(92, 111, 135)
-$FF_UI     = New-Object System.Drawing.FontFamily -ArgumentList 'Microsoft YaHei'
-$FF_MONO   = New-Object System.Drawing.FontFamily -ArgumentList 'Consolas'
+try { $FF_UI = New-Object System.Drawing.FontFamily -ArgumentList 'Microsoft YaHei' } catch { $FF_UI = [System.Drawing.FontFamily]::GenericSansSerif }
+try { $FF_MONO = New-Object System.Drawing.FontFamily -ArgumentList 'Consolas' } catch { $FF_MONO = [System.Drawing.FontFamily]::GenericMonospace }
 
 function Set-RoundRegion($ctrl, [int]$r) {
     if ($ctrl.Width -lt 2 -or $ctrl.Height -lt 2) { return }
@@ -779,11 +779,12 @@ $btnCopy.Add_Click({
 $btnExport.Add_Click({Export-Diagnostic})
 $btnHelp.Add_Click({
     if($offlineSmoke){return}
-    [void][System.Windows.Forms.MessageBox]::Show("1. 选择自己的校区，填写校园网账号和密码。`n2. 点击“保存并启用自动联网”，确认管理员提示。`n3. 平时可查看状态、暂停或恢复自动联网。`n4. 公网可达不等于已确认校园网认证；如异常，可刷新并复制诊断摘要。`n`n密码错误时请先核对账号，不要反复尝试。诊断不包含凭据或原始日志。",'使用帮助','OK','Information')
+    [void][System.Windows.Forms.MessageBox]::Show("1. 选择自己的校区，填写校园网账号和密码。`n2. 点击保存并启用自动联网，确认管理员提示。`n3. 平时可查看状态、暂停或恢复自动联网。`n4. 公网可达不等于已确认校园网认证；如异常，可刷新并复制诊断摘要。`n`n密码错误时请先核对账号，不要反复尝试。诊断不包含凭据或原始日志。",'使用帮助','OK','Information')
 })
 
 function Fit-Window {
-    if ($form.IsDisposed) { return }
+    if ($form.IsDisposed -or $script:layoutBusy) { return }
+    $script:layoutBusy=$true
     $configCard.SuspendLayout();$statusCard.SuspendLayout()
     try {
         $width=[Math]::Max((S 400),$viewport.ClientSize.Width-[System.Windows.Forms.SystemInformation]::VerticalScrollBarWidth-2)
@@ -844,7 +845,7 @@ function Fit-Window {
         $viewport.AutoScrollMinSize=$canvas.Size
         $script:isWideLayout=$wide
     } finally {
-        $configCard.ResumeLayout();$statusCard.ResumeLayout()
+        $configCard.ResumeLayout();$statusCard.ResumeLayout();$script:layoutBusy=$false
     }
 }
 
