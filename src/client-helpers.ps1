@@ -8,7 +8,7 @@ function Get-CampusInputValidation([string]$Account, [string]$Password, [string]
         return [pscustomobject]@{ Valid=$false; Field='Password'; Message='请输入有效的上网密码。'; Portal='' }
     }
     if ([string]::IsNullOrWhiteSpace($Portal)) {
-        if ($RequirePortal) { return [pscustomobject]@{ Valid=$false; Field='Portal'; Message='请输入认证页地址，或先连接校园网以便自动识别。'; Portal='' } }
+        if ($RequirePortal) { return [pscustomobject]@{ Valid=$false; Field='Portal'; Message='请填写并核对本校认证页地址。'; Portal='' } }
         return [pscustomobject]@{ Valid=$true; Field=''; Message=''; Portal='' }
     }
     $candidate = $Portal.Trim()
@@ -25,7 +25,13 @@ function Get-CampusInputValidation([string]$Account, [string]$Password, [string]
 function Get-CampusLocalMetrics([string]$InstallDir, [datetime]$Now = (Get-Date)) {
     $result = [pscustomobject]@{
         HasConfig=(Test-Path -LiteralPath (Join-Path $InstallDir 'config.json') -PathType Leaf)
-        Alive=$false; Heartbeat='暂无记录'; Paused=$false; PauseRemaining=''; Drops=$null; AvgMs=$null
+        Configured=$false; Alive=$false; Heartbeat='暂无记录'; Paused=$false; PauseRemaining=''; Drops=$null; AvgMs=$null
+    }
+    if($result.HasConfig){
+        try {
+            $cfg=Get-Content -LiteralPath (Join-Path $InstallDir 'config.json') -Raw -Encoding UTF8|ConvertFrom-Json
+            $result.Configured=(-not [string]::IsNullOrWhiteSpace([string]$cfg.Account) -and -not [string]::IsNullOrWhiteSpace([string]$cfg.PortalUrl))
+        } catch { }
     }
     try {
         $pausePath = Join-Path $InstallDir 'pause.flag'
@@ -56,12 +62,12 @@ function Get-CampusLocalMetrics([string]$InstallDir, [datetime]$Now = (Get-Date)
 
 function Get-CampusDiagnosticText([string]$InstallDir, [string]$Version, [string]$NetworkLabel = '尚未检测', [datetime]$Now = (Get-Date)) {
     $m = Get-CampusLocalMetrics $InstallDir $Now
-    $safeNetwork = if ($NetworkLabel -in @('公网可达','门户可达，公网不可达','未检测到连通','状态未知','尚未检测','离线预览')) { $NetworkLabel } else { '状态未知' }
+    $safeNetwork = if ($NetworkLabel -in @('公网探测可达','公网可达','门户可达，公网待确认','门户可达，公网不可达','未检测到连通','状态未知','尚未检测','离线预览')) { $NetworkLabel } else { '状态未知' }
     $summary = @(
         'KMCC 客户端诊断摘要（本地生成，未上传）',
         "软件版本：$Version",
         "系统版本：$([Environment]::OSVersion.VersionString)",
-        "配置文件：$(if ($m.HasConfig) {'存在（不包含内容）'} else {'未配置'})",
+        "配置文件：$(if ($m.Configured) {'已有设置（不包含内容）'} elseif($m.HasConfig) {'文件存在，尚未配置'}else {'未配置'})",
         "守护心跳：$($m.Heartbeat)",
         "自动联网：$(if ($m.Paused) {'暂停'} elseif ($m.Alive) {'守护有心跳'} else {'状态待确认'})",
         "网络检测：$safeNetwork",
@@ -83,7 +89,7 @@ function Get-CampusDiagnosticText([string]$InstallDir, [string]$Version, [string
     } catch { }
     $summary += '最近最多 100 行守护日志（只统计事件类型，不含原文）：'
     foreach ($key in $counts.Keys) { $summary += "  ${key}：$($counts[$key])" }
-    $summary += '隐私：未读取配置内容，未导出原始日志、账号、密码、地址、设备名、WiFi 名称或安装路径。'
+    $summary += '隐私：未导出配置内容或原始日志、账号、密码、地址、设备名、WiFi 名称或安装路径。'
     return ($summary -join "`r`n")
 }
 
@@ -116,7 +122,7 @@ function Invoke-CampusBackgroundProbe([string]$InstallDir) {
             }
         } catch { }
     }
-    $label = if ($net) { '公网可达' } elseif ($portal -eq $true) { '门户可达，公网不可达' } elseif ($portal -eq $false) { '未检测到连通' } else { '状态未知' }
+    $label = if ($net) { '公网探测可达' } elseif ($portal -eq $true) { '门户可达，公网待确认' } elseif ($portal -eq $false) { '未检测到连通' } else { '状态未知' }
     return [pscustomobject]@{ Net=$net; Portal=$portal; Label=$label; CheckedAt=(Get-Date -Format 'HH:mm:ss') }
 }
 
@@ -133,4 +139,83 @@ function Save-CampusClientConfig([string]$Path, $Config) {
     } finally {
         if (Test-Path -LiteralPath $temp) { Remove-Item -LiteralPath $temp -Force -ErrorAction SilentlyContinue }
     }
+}
+
+# Deployment and user settings are separate. Do not mutate either file on
+# cancellation or uncertain/failed elevated setup. The caller must have verified
+# the existing setup-task process returned success before committing.
+function Complete-CampusClientSetup([string]$InstallDir, $Config, [bool]$DeploymentVerified) {
+    if (-not $DeploymentVerified) {
+        return [pscustomobject]@{ Committed=$false; PauseCleared=$false }
+    }
+    Save-CampusClientConfig (Join-Path $InstallDir 'config.json') $Config
+    # Only after successful atomic save: the user's explicit enable action may
+    # clear an existing pause. If removal fails, report that fact independently.
+    $pause=Join-Path $InstallDir 'pause.flag'
+    try {
+        if (Test-Path -LiteralPath $pause) { Remove-Item -LiteralPath $pause -Force -ErrorAction Stop }
+        $cleared=-not (Test-Path -LiteralPath $pause -ErrorAction Stop)
+    } catch { $cleared=$false }
+    return [pscustomobject]@{ Committed=$true; PauseCleared=$cleared }
+}
+
+# Read-only preparation routines used on a separate UI worker. No credentials are passed.
+function Detect-AuthParams([string]$portal) {
+    $res = [pscustomobject]@{ Mode = 'md5'; Pid = '2'; Calg = '12345678'; Ok = $false }
+    try {
+        $wc = New-Object CampusTimedWebClient
+        $wc.Proxy = $null
+        $wc.Headers.Add('User-Agent', 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)')
+        $bytes = $wc.DownloadData($portal)
+        $text = $null
+        try { $text = (New-Object System.Text.UTF8Encoding -ArgumentList $false,$true).GetString($bytes) }
+        catch { $text = [System.Text.Encoding]::GetEncoding('GB18030').GetString($bytes) }
+        $all = $text
+        $refs = [regex]::Matches($text, 'src\s*=\s*["'']([^"'']+\.js)["'']') |
+                ForEach-Object { $_.Groups[1].Value } | Select-Object -Unique -First 8
+        foreach ($js in $refs) {
+            try {
+                $base = New-Object Uri -ArgumentList $portal
+                $ju = (New-Object Uri -ArgumentList $base,$js).AbsoluteUri
+                $jb = $wc.DownloadData($ju)
+                $jt = $null
+                try { $jt = (New-Object System.Text.UTF8Encoding -ArgumentList $false,$true).GetString($jb) }
+                catch { $jt = [System.Text.Encoding]::GetEncoding('GB18030').GetString($jb) }
+                $all += "`n" + $jt
+            } catch { }
+        }
+        $isMd5 = ($all -match '(?i)md5|xproc')
+        $pv = $null; $cv = $null
+        if ($all -match '\bpid\s*=\s*["'']?([0-9A-Za-z]{1,10})["'']?') { $pv = $Matches[1] }
+        if ($all -match '\bcalg\s*=\s*["'']?([0-9A-Za-z]{1,16})["'']?') { $cv = $Matches[1] }
+        $res.Mode = if ($isMd5) { 'md5' } else { 'plain' }
+        if ($pv) { $res.Pid = $pv }
+        if ($cv) { $res.Calg = $cv }
+        $res.Ok = $true
+    } catch { } finally { if($wc){$wc.Dispose()} }
+    return $res
+}
+
+# 探测目标自动优选: 实测各候选 DNS 的 TCP:53 延迟, 选最快且 3/3 成功的两个
+# 换学校/换网络环境时自动适配, 不再写死固定目标
+function Select-BestProbeHosts {
+    $candidates = @('223.5.5.5', '114.114.114.114', '8.8.8.8', '119.29.29.29', '9.9.9.9')
+    $results = @()
+    foreach ($h in $candidates) {
+        $ok = 0; $sum = 0.0
+        for ($i = 0; $i -lt 3; $i++) {
+            try {
+                $sw = [System.Diagnostics.Stopwatch]::StartNew()
+                if(Test-CampusTcpStatus $h 53 700){$ok++;$sum+=$sw.Elapsed.TotalMilliseconds}
+                $sw.Stop()
+            } catch { }
+            Start-Sleep -Milliseconds 50
+        }
+        if ($ok -ge 3) { $results += [pscustomobject]@{ Host = $h; Avg = [int]($sum / 3) } }
+    }
+    $best = @($results | Sort-Object Avg | Select-Object -First 2)
+    if ($best.Count -ge 2) {
+        return @{ Hosts = @($best | ForEach-Object { $_.Host }); Detail = (($best | ForEach-Object { "$($_.Host)($($_.Avg)ms)" }) -join ', ') }
+    }
+    return @{ Hosts = @('223.5.5.5', '114.114.114.114'); Detail = '223.5.5.5, 114.114.114.114 (默认)' }
 }

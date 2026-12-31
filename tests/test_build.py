@@ -44,6 +44,8 @@ class BuildTests(unittest.TestCase):
                 names = set(inner.namelist())
                 self.assertIn("ui-wizard.ps1", names)
                 self.assertIn("campus-autologin.ps1", names)
+                self.assertIn("brand.png", names)
+                self.assertIn("brand.ico", names)
                 cfg = json.loads(inner.read("config.json"))
                 self.assertEqual([cfg[key] for key in ("Account", "Password", "PortalUrl")], ["", "", ""])
                 for name in names - {"config.json"}:

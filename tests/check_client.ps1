@@ -21,7 +21,7 @@ try{
     New-Item -ItemType Directory -Path $tmp|Out-Null
     $now=Get-Date
     $empty=Get-CampusLocalMetrics $tmp $now
-    Assert-True ($null -eq $empty.Drops -and -not $empty.Alive) 'missing metrics made up'
+    Assert-True ($null -eq $empty.Drops -and -not $empty.Alive -and -not $empty.Configured) 'missing metrics made up'
     @{UpdatedAt=$now.AddMinutes(-1).ToString('o');StatsDay=$now.ToString('yyyy-MM-dd');DropsToday=2;AvgGrabMs=480;LastWifiSsid='PRIVATE-SSID-fixture'} |
         ConvertTo-Json | Set-Content -LiteralPath (Join-Path $tmp 'runtime-state.json')
     @{PausedAt=$now.AddHours(-2).ToString('o')} | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $tmp 'pause.flag')
@@ -38,10 +38,24 @@ try{
     $cfg=Join-Path $tmp 'config.json'
     $password=Protect-CampusPassword 'PRIVATE-PASS-fixture'
     Save-CampusClientConfig $cfg @{Account='PRIVATE-USER-fixture';Password=$password;PortalUrl='http://private.example.invalid'}
+    Assert-True (Get-CampusLocalMetrics $tmp $now).Configured 'saved user config not recognized'
     $before=Get-Content -LiteralPath $cfg -Raw
     Assert-Throws { Save-CampusClientConfig $cfg @{Account='x';Password='plain'} } 'plaintext password allowed'
     Assert-True ((Get-Content -LiteralPath $cfg -Raw) -ceq $before) 'failed save changed previous config'
-    Save-CampusClientConfig $cfg @{Account='new';Password=$password}
+    $pause=Join-Path $tmp 'pause.flag'
+    $beforePause=Get-Content -LiteralPath $pause -Raw
+    $cancelled=Complete-CampusClientSetup $tmp @{Account='cancelled';Password=$password} $false
+    Assert-True (-not $cancelled.Committed) 'unverified deployment committed settings'
+    Assert-True ((Get-Content -LiteralPath $cfg -Raw) -ceq $before) 'cancelled deployment changed previous config'
+    Assert-True ((Get-Content -LiteralPath $pause -Raw) -ceq $beforePause) 'cancelled deployment changed pause state'
+    Assert-Throws { Complete-CampusClientSetup $tmp @{Account='x';Password='plain'} $true } 'failed protected save accepted'
+    Assert-True ((Get-Content -LiteralPath $cfg -Raw) -ceq $before) 'failed verified-deployment save changed previous config'
+    Assert-True ((Get-Content -LiteralPath $pause -Raw) -ceq $beforePause) 'failed config save changed pause marker'
+    $fresh=Join-Path $tmp 'fresh'
+    $emptyCommit=Complete-CampusClientSetup $fresh @{Account='cancelled';Password=$password} $false
+    Assert-True (-not $emptyCommit.Committed -and -not (Test-Path -LiteralPath $fresh)) 'first-run cancellation wrote files'
+    $saved=Complete-CampusClientSetup $tmp @{Account='new';Password=$password} $true
+    Assert-True ($saved.Committed -and $saved.PauseCleared -and -not (Test-Path -LiteralPath $pause)) 'successful deployment did not commit and enable'
     Assert-True ((Get-Content -LiteralPath $cfg -Raw | ConvertFrom-Json).Account -eq 'new') 'replacement config failed'
     '登录被网关拒绝 PRIVATE-USER-fixture PRIVATE-PASS-fixture http://private.example.invalid','重连成功 PRIVATE-SSID-fixture' |
         Set-Content -LiteralPath (Join-Path $tmp 'campus-autologin.log') -Encoding UTF8
