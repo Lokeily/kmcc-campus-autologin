@@ -416,7 +416,7 @@ $tbOther.Font = [System.Drawing.Font]::new($FF_UI, (FS 11), [System.Drawing.Font
 $configCard.Controls.Add($tbOther)
 
 $lblOtherTip = New-Object System.Windows.Forms.Label
-$lblOtherTip.Text = '留空可自动识别；也可填写本校认证页地址。'
+$lblOtherTip.Text = '请填写并核对本校门户地址；不会沿用其他校区的地址。'
 $lblOtherTip.Left = (S 30); $lblOtherTip.Top = ($otherTipY); $lblOtherTip.Width = (S 400); $lblOtherTip.Height = (S 22)
 $lblOtherTip.Visible = $false
 $lblOtherTip.ForeColor = $C_DIM
@@ -632,11 +632,10 @@ function Test-NetQuick {
     } catch { return $false }
 }
 
-function Test-PortalQuick {
+function Test-PortalQuick([string]$SelectedPortal) {
     try {
-        $cpath = Join-Path $InstallDir 'config.json'
-        if (-not (Test-Path $cpath)) { return $null }
-        $u = [Uri]([string]((Get-Content $cpath -Raw -Encoding UTF8 | ConvertFrom-Json).PortalUrl))
+        if(-not $SelectedPortal){return $null}
+        $u=[Uri]$SelectedPortal
         $t = New-Object System.Net.Sockets.TcpClient
         $i = $t.BeginConnect($u.Host, $u.Port, $null, $null)
         $ok = $i.AsyncWaitHandle.WaitOne(450) -and $t.Connected
@@ -687,7 +686,9 @@ $script:probePollTimer.Add_Tick({
 function Update-PauseButton($m=$null) {
     if ($form.IsDisposed) { return }
     if(-not $m){$m=Get-CampusLocalMetrics $InstallDir}
-    $btnPause.Text=if($m.Paused){'恢复自动联网'}else{'暂停自动联网'}
+    $btnPause.Enabled=[bool]($m.Paused -or $m.Alive -or ($m.HasConfig -and $existing['Account']))
+    $btnPause.AccessibleDescription=if($btnPause.Enabled){'暂停或恢复已配置的守护'}else{'配置并启用后可用'}
+    $btnPause.Text=if(-not $btnPause.Enabled){'启用后可暂停'}elseif($m.Paused){'恢复自动联网'}else{'暂停自动联网'}
 }
 function Update-Chips {
     if ($form.IsDisposed -or -not $btnInstall.Enabled) { return }
@@ -894,16 +895,19 @@ function Set-AirHero($m){
 }
 function Switch-AirPage([string]$name){
     if($name -notin @('Overview','Setup','Tools') -or $form.IsDisposed){return}
-    if(-not $btnInstall.Enabled -and $name -ne 'Setup'){return}
+    if(-not $btnInstall.Enabled -and $name -ne $script:airPage){return}
+    $changing=$script:airPage -ne $name
     $script:airPage=$name
     $viewport.AutoScrollPosition=[System.Drawing.Point]::Empty
     $form.AcceptButton=if($name -eq 'Setup'){$btnInstall}else{$null}
     Paint-AirNavigation;Fit-Window
-    if($form.Visible){[void]$script:nav[$name].Focus()}
+    if($form.Visible -and $changing){[void]$script:nav[$name].Focus()}
+    $viewport.AutoScrollPosition=[System.Drawing.Point]::Empty
 }
 function Fit-Window {
     if($form.IsDisposed -or $script:layoutBusy){return}
     $script:layoutBusy=$true
+    $oldWide=$script:isWideLayout
     $canvas.SuspendLayout();$configCard.SuspendLayout();$statusCard.SuspendLayout();$toolsCard.SuspendLayout()
     try{
         $width=[Math]::Max((S 320),$viewport.ClientSize.Width-[System.Windows.Forms.SystemInformation]::VerticalScrollBarWidth-2)
@@ -913,7 +917,7 @@ function Fit-Window {
         $inset=if($wide){S 24}else{S 16};$inner=$cw-2*$inset
         $header.Height=if($wide){S 76}else{S 112}
         $brandMark.SetBounds($left,(S 15),(S 38),(S 38));Set-RoundRegion $brandMark (S 20)
-        $brand.SetBounds(($left+(S 48)),(S 11),(S 118),(S 27));$subtitle.SetBounds(($left+(S 49)),(S 38),(S 132),(S 16))
+        $brand.SetBounds(($left+(S 48)),(S 9),(S 165),(S 31));$subtitle.SetBounds(($left+(S 49)),(S 38),(S 132),(S 16))
         $themeButton.SetBounds(($left+$cw-(S 102)),(S 19),(S 102),(S 32))
         $nw=if($wide){S 258}else{$cw}
         $nx=if($wide){[int](($width-$nw)/2)}else{$left};$ny=if($wide){S 17}else{S 65}
@@ -978,7 +982,8 @@ function Fit-Window {
         foreach($c in @($configCard,$statusCard,$toolsCard)){Set-RoundRegion $c (S 26)}
         foreach($c in @($heroAction,$btnInstall,$btnRefresh,$btnCopy,$btnExport,$btnPause,$btnHelp,$btnUninstall,$chipDaemon,$chipNet,$metricA,$metricB,$tbUser.Parent,$tbPwd.Parent,$rtb)){Set-RoundRegion $c (S 15)}
         $canvas.Size=[System.Drawing.Size]::new($width,($y+$pad))
-        $viewport.AutoScrollMinSize=$canvas.Size
+        $viewport.AutoScrollMinSize=[System.Drawing.Size]::new(0,$canvas.Height)
+        if($oldWide -ne $wide){$viewport.AutoScrollPosition=[System.Drawing.Point]::Empty}
     }finally{$toolsCard.ResumeLayout();$statusCard.ResumeLayout();$configCard.ResumeLayout();$canvas.ResumeLayout();$script:layoutBusy=$false}
 }
 Apply-AirTheme
@@ -1083,7 +1088,7 @@ function Start-UpdateCheck {
 
 # 由定时器轮询异步结果: 有新版则提示(每个版本只提示一次)
 function Test-UpdateResult {
-    if ($script:updateDone) { return }
+    if ($script:updateDone -or -not $btnInstall.Enabled) { return }
     if ($null -eq $script:updateTask) { return }
     if (-not $script:updateTask.IsCompleted) { return }
     $script:updateDone = $true
@@ -1218,7 +1223,7 @@ $btnInstall.Add_Click({
     $user = $tbUser.Text.Trim()
     $pwd = $tbPwd.Text
     $requestedPortal=if($cbCampus.SelectedIndex -eq 2){$tbOther.Text}else{''}
-    $validation=Get-CampusInputValidation $user $pwd $requestedPortal
+    $validation=Get-CampusInputValidation $user $pwd $requestedPortal -RequirePortal:($cbCampus.SelectedIndex -eq 2)
     if (-not $validation.Valid) {
         $script:fieldError.Text=$validation.Message
         Log $validation.Message 'err'
@@ -1273,7 +1278,7 @@ $btnInstall.Add_Click({
         #    否则用户在家/宿舍连个人WiFi安装时, 会把个人WiFi名误写成"校园WiFi"(导致开机兜底连错网)
         $ssid = Get-CurrentWifiSsid
         if ($ssid -and $ssid -ne $preset.Wifi) {
-            $portalOkNow = Test-PortalQuick
+            $portalOkNow = Test-PortalQuick $portal
             if (-not $portalOkNow) {
                 Log '· 当前非校园网环境，使用校区网络预设' 'info'
                 $ssid = $preset.Wifi
@@ -1414,7 +1419,7 @@ $btnInstall.Add_Click({
             } catch { }
             if ($portalOk) {
                 Log '⚠ 已安装，但暂时未能上网' 'warn'
-                Log '  门户可达、公网不通 → 多半是账号或密码不对，或设备数已满' 'warn'
+                Log '  已能访问门户，但本次公网探测未通过；不能据此判定密码错误。' 'warn'
                 Log '  核对账号密码后重新"一键安装"；密码错误时会有弹窗提示' 'warn'
             } else {
                 Log '⚠ 已安装，但当前未检测到校园网' 'warn'
@@ -1538,11 +1543,31 @@ if ($offlineSmoke) {
     try {
         New-Item -ItemType Directory -Path $OfflineSmokeOutput -Force | Out-Null
         function Assert-Smoke([bool]$ok,[string]$message){if(-not $ok){throw $message}}
+        $captureModes=@{}
         function Save-UiRender([string]$name) {
             [System.Windows.Forms.Application]::DoEvents()
             $bitmap=[System.Drawing.Bitmap]::new($form.Width,$form.Height)
             try {
                 $form.DrawToBitmap($bitmap,[System.Drawing.Rectangle]::new(0,0,$form.Width,$form.Height))
+                $captureModes[$name]='WinForms.DrawToBitmap'
+                # Prefer the real desktop frame if this isolated CI window has focus.
+                # A desktop capture also preserves native RichEdit text and shaped regions.
+                if($env:GITHUB_ACTIONS -eq 'true' -and [CampusSignalSurface]::GetForegroundWindow() -eq $form.Handle){
+                    $screen=[System.Windows.Forms.Screen]::FromControl($form).Bounds
+                    if($screen.Contains($form.Bounds)){
+                        $desk=[System.Drawing.Bitmap]::new($form.Width,$form.Height)
+                        try{
+                            $dc=[System.Drawing.Graphics]::FromImage($desk)
+                            try{$dc.CopyFromScreen($form.Left,$form.Top,0,0,$desk.Size)}finally{$dc.Dispose()}
+                            # Reject blank/occluded frames: compare the known window background away from child controls.
+                            $sample=$form.PointToScreen([System.Drawing.Point]::new(3,3))
+                            $pixel=$desk.GetPixel(($sample.X-$form.Left),($sample.Y-$form.Top))
+                            if([Math]::Abs($pixel.R-$form.BackColor.R)+[Math]::Abs($pixel.G-$form.BackColor.G)+[Math]::Abs($pixel.B-$form.BackColor.B) -lt 16){
+                                $bitmap.Dispose();$bitmap=$desk;$desk=$null;$captureModes[$name]='Windows desktop'
+                            }
+                        }catch{}finally{if($desk){$desk.Dispose()}}
+                    }
+                }
                 $bitmap.Save((Join-Path $OfflineSmokeOutput $name),[System.Drawing.Imaging.ImageFormat]::Png)
             } finally {$bitmap.Dispose()}
         }
@@ -1577,12 +1602,15 @@ if ($offlineSmoke) {
         $form.ClientSize=[System.Drawing.Size]::new((S 485),(S 575));Fit-Window
         Assert-Smoke (-not $script:isWideLayout -and $navBar.Top -gt $brand.Bottom -and $btnPause.Bottom -lt $statusCard.Height) 'Narrow hierarchy'
         Assert-Smoke ($viewport.AutoScrollMinSize.Height -gt $viewport.Height) 'Scroll unreachable'
+        $viewport.AutoScrollPosition=[System.Drawing.Point]::Empty
+        [System.Windows.Forms.Application]::DoEvents()
+        Assert-Smoke (-not $viewport.HorizontalScroll.Visible -and $viewport.AutoScrollPosition.X -eq 0) 'Compact viewport must not scroll sideways'
         Save-UiRender 'client-compact.png'
         $script:nav['Setup'].PerformClick();$cbCampus.SelectedIndex=2;Fit-Window
         Assert-Smoke ($tbOther.Visible -and $cbCampus.Bottom -lt $tbOther.Top -and $script:fieldError.Bottom -lt $btnInstall.Top) 'Narrow setup clipping'
         $contrast=Get-AirPalette 'Contrast'
         Assert-Smoke ($contrast.Text -eq [System.Drawing.SystemColors]::WindowText) 'System color fallback'
-        @{GuiVisible=$true;WideLayout=$true;CompactLayout=$true;Overview=$true;Settings=$true;Diagnostics=$true;ThemeSwitch=$true;SystemContrastPalette=$true;CustomPortal=$true;PasswordToggle=$true;LocalDiagnostics=$true;NetworkAccess=$false;TaskRegistration=$false} |
+        @{CaptureModes=$captureModes;GuiVisible=$true;WideLayout=$true;CompactLayout=$true;Overview=$true;Settings=$true;Diagnostics=$true;ThemeSwitch=$true;SystemContrastPalette=$true;CustomPortal=$true;PasswordToggle=$true;LocalDiagnostics=$true;NetworkAccess=$false;TaskRegistration=$false} |
             ConvertTo-Json | Set-Content -LiteralPath (Join-Path $OfflineSmokeOutput 'ui-smoke.json') -Encoding UTF8
 
         $form.Close()
@@ -1625,7 +1653,7 @@ $script:chipTimer.Interval = 8000   # 8 秒刷新(原 20 秒太慢)
 $script:chipTimer.Add_Tick({ Update-Chips })
 $script:chipTimer.Start()
 # Normal WinForms message pump sleeps when idle instead of waking every 40 ms.
-$appContext=New-Object System.Windows.Forms.ApplicationContext($form)
+$appContext=[System.Windows.Forms.ApplicationContext]::new($form)
 try { [System.Windows.Forms.Application]::Run($appContext) }
 finally { $appContext.Dispose() }
 try { $script:chipTimer.Stop();$script:probePollTimer.Stop();$script:startupTimer.Stop();$script:updateTimer.Stop();$script:updatePollTimer.Stop();if($script:probeWorker){$script:probeWorker.Stop();$script:probeWorker.Dispose()} } catch {}

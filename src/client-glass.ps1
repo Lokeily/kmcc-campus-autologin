@@ -6,8 +6,11 @@ using System;
 using System.Drawing;
 using System.Drawing.Drawing2D;
 using System.Windows.Forms;
+using System.Runtime.InteropServices;
 
 public sealed class CampusSignalSurface : Panel {
+    [DllImport("user32.dll")]
+    public static extern IntPtr GetForegroundWindow();
     public string Tone = "Light";
     public string Material = "paper";
     public CampusSignalSurface() {
@@ -48,7 +51,7 @@ public sealed class CampusSignalSurface : Panel {
                     using(var pen=new Pen(Color.FromArgb(alpha,edge),j==0?1.25f:1.0f))
                     using(var path=new GraphicsPath()) {
                         float shift=j==0?0:25;
-                        path.AddBezier(-10+22*t,190+13*t+shift, 60+12*t,204-60*t+shift, 77+72*t,-28+50*t+shift, 193+48*t,67-21*t+shift);
+                        path.AddBezier(-10+22*t,226+13*t+shift, 60+12*t,235-28*t+shift, 77+72*t,-28+50*t+shift, 193+48*t,67-21*t+shift);
                         path.AddBezier(193+48*t,67-21*t+shift,250+32*t,131+37*t+shift,317+12*t,181-51*t+shift,417,35+20*t+shift);
                         g.DrawPath(pen,path);
                     }

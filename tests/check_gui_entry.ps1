@@ -11,6 +11,14 @@ $psi.FileName=(Get-Item -LiteralPath $PackagePath).FullName
 $psi.UseShellExecute=$false;$psi.WorkingDirectory=$root
 foreach($key in @('TEMP','TMP')){$psi.EnvironmentVariables[$key]=$temp}
 $psi.EnvironmentVariables['LOCALAPPDATA']=$local
+Add-Type -TypeDefinition @'
+using System;
+using System.Runtime.InteropServices;
+public static class KmccPreviewExit {
+    [DllImport("kernel32.dll",SetLastError=true)]
+    public static extern bool GetExitCodeProcess(IntPtr handle,out UInt32 code);
+}
+'@
 $exe=$null;$ui=$null
 try {
     $exe=[Diagnostics.Process]::Start($psi)
@@ -28,9 +36,15 @@ try {
     $cfg=Get-Content -LiteralPath (Join-Path $data 'config.json') -Raw -Encoding UTF8|ConvertFrom-Json
     if($cfg.Account -or $cfg.Password -or $cfg.PortalUrl){throw 'Entry unexpectedly populated private settings'}
     if(Get-ScheduledTask -TaskName 'CampusAutoLogin' -ErrorAction SilentlyContinue){throw 'Opening installer registered a task without consent.'}
+    # Hold a process handle before close; Get-Process does not retain exit codes on all PS 5.1 hosts.
+    $handle=$ui.Handle
     if(-not $ui.CloseMainWindow()){throw 'Cannot close client window'}
     if(-not $ui.WaitForExit(12000)){throw 'Client did not exit after closing its native window'}
-    if($ui.ExitCode -ne 0){throw "Native client exited with code $($ui.ExitCode)"}
+    [UInt32]$code=259
+    if(-not [KmccPreviewExit]::GetExitCodeProcess($handle,[ref]$code) -or $code -ne 0){throw "Cannot verify clean native client exit: $code"}
+    $boot=Get-Content -LiteralPath (Join-Path $temp 'campus_ui_boot.txt') -Raw
+    if($boot -notmatch 'main-exit' -or $boot -match 'LOAD-ERROR|loop-error'){throw 'Application did not finish its normal close path'}
+
     [void][IO.Directory]::CreateDirectory($OutputDir)
     @{PackageEntryOpened=$true;VisibleNativeWindow=$true;CleanExit=$true;BlankCredentials=$true;RegisteredTask=$false;LoginAttempted=$false} |
         ConvertTo-Json|Set-Content -LiteralPath (Join-Path $OutputDir 'real-entry.json') -Encoding UTF8
