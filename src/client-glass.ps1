@@ -60,7 +60,7 @@ public sealed class CampusViewport : Panel {
             double now=watch.Elapsed.TotalMilliseconds;motionMs+=Math.Min(45,Math.Max(1,now-lastTick));lastTick=now;
             float t=(float)(motionMs/185.0);
             if(t>=1){FinishTransition();return;}
-            alpha=(int)Math.Round(255*(1-CampusMotion.Ease(t)));
+            alpha=(int)Math.Round(120*(1-CampusMotion.Ease(t)));
             if(veil!=null&&!veil.IsDisposed)veil.Opacity=Math.Max(.01,alpha/255.0);
         };
     }
@@ -77,18 +77,21 @@ public sealed class CampusViewport : Panel {
                 if(veil==null||veil.IsDisposed)veil=new CampusPageVeil();
                 veil.BackColor=BackColor;veil.Bounds=RectangleToScreen(ClientRectangle);veil.Opacity=1;
                 if(!veil.Visible)veil.Show(owner);
-                PaintNow(veil);FlushComposition();
+                PaintNow(veil);
             }catch{if(veil!=null&&!veil.IsDisposed)veil.Hide();}
         }
         if(sheet!=null)sheet.Visible=false;
     }
     public void CompleteLayout(){
         if(sheet!=null){Place();sheet.Visible=true;PaintNow(sheet);}
-        PaintNow(this);FlushComposition();swapping=false;
+        PaintNow(this);
+        // As soon as the ready native page is painted, make it visible.
+        if(SwapCovered)veil.Opacity=120/255.0;
+        FlushComposition();swapping=false;
     }
     public void BeginTransition(bool enabled){
         if(!enabled||disposing||!Visible||!SwapCovered){FinishTransition();return;}
-        TransitionStarts++;alpha=255;motionMs=0;lastTick=0;watch.Restart();motion.Start();
+        TransitionStarts++;alpha=120;motionMs=0;lastTick=0;watch.Restart();motion.Start();
     }
     public void FinishTransition(){
         if(disposing||swapping)return;if(motion.Enabled)motion.Stop();watch.Stop();alpha=0;

@@ -977,7 +977,7 @@ function Switch-AirPage([string]$name,[string]$source='Nav'){
     $viewport.BeginSwap()
     $script:airPage=$name;$viewport.ScrollToTop();$form.AcceptButton=$null
     $script:routeLayout=$true
-    try{Paint-AirNavigation;Fit-Window}finally{$script:routeLayout=$false;$viewport.CompleteLayout()}
+    try{Apply-AirRoute;Paint-AirNavigation}finally{$script:routeLayout=$false;$viewport.CompleteLayout()}
     if($form.Visible -and $source -eq 'Keyboard'){[void]$script:nav[$name].Focus()}
     elseif($form.Visible -and $source -eq 'Entry' -and $name -eq 'Setup'){[void]$cbCampus.Focus()}
     $motion=Test-AirMotion
@@ -996,6 +996,15 @@ function Set-OperationFeedback([string]$message,[string]$level='info'){
         $operationText.ForeColor=switch($level){'err'{$script:airColors.Danger};'warn'{$script:airColors.Caution};'ok'{$script:airColors.Success};default{$script:airColors.Text}}
     }
     if($changed){Fit-Window}
+}
+function Apply-AirRoute {
+    if(-not $script:routeHeights){Fit-Window;return}
+    $isOverview=$script:airPage -eq 'Overview';$isSetup=$script:airPage -eq 'Setup';$isTools=$script:airPage -eq 'Tools'
+    $hero.Visible=$isOverview;$statusCard.Visible=$isOverview;$configCard.Visible=$isSetup;$toolsCard.Visible=$isTools;$assistCard.Visible=$isSetup
+    $pageKicker.Text='工作台  /  '+@{Overview='连接';Setup='设置';Tools='支持'}[$script:airPage]
+    $pageTitle.Text=@{Overview='校园网概览';Setup='连接设置';Tools='诊断与维护'}[$script:airPage]
+    $pageSubtitle.Text=@{Overview='查看连接、守护与当天的联网记录。';Setup='配置自己的校园网账号；仅在本机保存。';Tools='查看本次操作，导出安全的诊断摘要。'}[$script:airPage]
+    $viewport.SetExtent($script:routeWidth,$script:routeHeights[$script:airPage],$script:routeScrollStep)
 }
 function Fit-Window {
     if($form.IsDisposed -or $script:layoutBusy){return}
@@ -1059,18 +1068,16 @@ function Fit-Window {
         if($wide){$themeButton.Stacked=$false;$themeButton.Font=$navWideFont}
         $themeButton.Text=if($script:airTone -eq 'Contrast'){if($wide){'高对比度'}else{'高对比'}}elseif($wide){'外观：'+@{System='系统';Light='浅色';Dark='深色'}[$script:appearance]}else{@{System='系统';Light='浅色';Dark='深色'}[$script:appearance]}
 
-        $isOverview=$script:airPage -eq 'Overview';$isSetup=$script:airPage -eq 'Setup';$isTools=$script:airPage -eq 'Tools'
-        $hero.Visible=$isOverview;$statusCard.Visible=$isOverview;$configCard.Visible=$isSetup;$toolsCard.Visible=$isTools
-        $assistCard.Visible=$isSetup
-        $sideAssist=$isSetup -and $wide -and $cw -ge (S 660)
-        $pageKicker.Text='工作台  /  '+@{Overview='连接';Setup='设置';Tools='支持'}[$script:airPage]
-        $pageTitle.Text=@{Overview='校园网概览';Setup='连接设置';Tools='诊断与维护'}[$script:airPage]
-        $pageSubtitle.Text=@{Overview='查看连接、守护与当天的联网记录。';Setup='配置自己的校园网账号；仅在本机保存。';Tools='查看本次操作，导出安全的诊断摘要。'}[$script:airPage]
+        $sideAssist=$wide -and $cw -ge (S 660)
         $pageKicker.SetBounds($left,(S 14),$cw,(S 20))
         $pageTitle.SetBounds($left,(S 35),$cw,(S 45))
         $pageSubtitle.SetBounds($left,(S 81),$cw,($(if($wide){S 25}else{S 35})))
-        $y=if($wide){S 117}else{S 123}
-        if($isOverview){
+        # Layout all three pages before a route change. The next page is already
+        # sized; a click only exchanges visibility, title and scroll extent.
+        $pageTop=if($wide){S 117}else{S 123}
+        $y=$pageTop; $bottomPad=if($wide){S 22}else{$pad}
+        $routeHeights=@{}
+        . {
             $hh=if($wide){S 207}else{S 201}
             $hero.Compact=(-not $wide -or $cw -lt (S 570));$hero.SetBounds($left,$y,$cw,$hh)
             $tw=if($hero.Compact){$cw-2*$inset}else{[int]($cw*.65)}
@@ -1096,7 +1103,10 @@ function Fit-Window {
             else{$btnPause.SetBounds($inset,(S 243),$inner,(S 35))}
             $statusExplanation.SetBounds($inset,($(if($wide){S 241}else{S 282})),$inner,($(if($wide){S 24}else{S 42})))
             $y+=$sh
-        } elseif($isSetup){
+        }
+        $routeHeights['Overview']=$y+$bottomPad
+        $y=$pageTop
+        . {
             $scw=if($sideAssist){$cw-(S 216)}else{$cw}
             $inner=$scw-2*$inset
             $isOther=$cbCampus.SelectedIndex -eq 2;$extra=if($isOther){S 69}else{0}
@@ -1137,7 +1147,10 @@ function Fit-Window {
                 $assistPrivacy.SetBounds((S 20),(S 149),($cw-(S 40)),(S 25))
                 $assistHelp.SetBounds((S 20),(S 180),($cw-(S 40)),(S 32));$y+=S 223
             }
-        }else{
+        }
+        $routeHeights['Setup']=$y+$bottomPad
+        $y=$pageTop;$inner=$cw-2*$inset
+        . {
             $th=if($wide){S 521}else{S 544};$toolsCard.SetBounds($left,$y,$cw,$th)
             $toolsTitle.SetBounds($inset,(S 12),($inner-(S 108)),(S 34));$btnHelp.SetBounds(($cw-$inset-(S 102)),(S 12),(S 102),(S 34))
             $toolsSub.SetBounds($inset,(S 47),$inner,(S 31))
@@ -1149,7 +1162,9 @@ function Fit-Window {
             $y+=$th
         }
         foreach($c in @($heroAction,$btnInstall,$btnRefresh,$btnCopy,$btnExport,$btnPause,$btnHelp,$btnUninstall,$chipDaemon,$chipNet,$metricA,$metricB,$tbUser.Parent,$tbPwd.Parent,$rtb)){Set-RoundRegion $c (S 12)}
-        $bottomPad=if($wide){S 22}else{$pad};$viewport.SetExtent($width,($y+$bottomPad),(S 20))
+        $routeHeights['Tools']=$y+$bottomPad
+        $script:routeHeights=$routeHeights;$script:routeWidth=$width;$script:routeScrollStep=S 20
+        Apply-AirRoute
         if(-not $script:routeLayout){
             $navBar.SetSelection($script:nav[$script:airPage],$false)
             # Preserve scroll position and keyboard focus during adaptive relayout.
