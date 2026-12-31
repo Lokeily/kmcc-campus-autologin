@@ -1,4 +1,4 @@
-#Requires -Version 5.1
+﻿#Requires -Version 5.1
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
 . (Join-Path $root 'src\security-helpers.ps1')
@@ -13,7 +13,7 @@ function Assert-Throws([scriptblock]$action, [string]$message) {
 }
 
 # Parse real runtime source without executing the GUI, authentication, or installer.
-foreach ($name in @('security-helpers.ps1','client-helpers.ps1','setup-task.ps1','setup-wizard.ps1','ui-wizard.ps1')) {
+foreach ($name in @('security-helpers.ps1','client-helpers.ps1','setup-task.ps1','setup-wizard.ps1','ui-wizard.ps1','notification-helpers.ps1','campus-autologin.ps1')) {
     $tokens = $null
     $errors = $null
     [void][Management.Automation.Language.Parser]::ParseFile((Join-Path $root "src\$name"), [ref]$tokens, [ref]$errors)
@@ -62,7 +62,7 @@ try {
     Assert-CampusSecureAcl $deployRoot
     Assert-CampusSecureAcl $deployed
     foreach ($name in @('campus-autologin.ps1','toast.ps1','setup-task.ps1','uninstall.ps1',
-        'elevate.ps1','install-admin.bat','security-helpers.ps1')) {
+        'elevate.ps1','install-admin.bat','security-helpers.ps1','notification-helpers.ps1')) {
         $sourceHash = (Get-FileHash -LiteralPath (Join-Path $sourceDir $name) -Algorithm SHA256).Hash
         $target = Join-Path $deployed $name
         Assert-CampusSecureAcl $target

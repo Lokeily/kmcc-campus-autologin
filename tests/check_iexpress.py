@@ -65,7 +65,7 @@ def main():
         expected = {
             'campus-autologin.ps1', 'setup-task.ps1', 'uninstall.ps1',
             'elevate.ps1', 'install-admin.bat', 'ui-wizard.ps1', 'toast.ps1',
-            '使用说明.txt', 'config.json', 'security-helpers.ps1', 'client-helpers.ps1', 'client-glass.ps1', 'brand.png', 'brand.ico',
+            '使用说明.txt', 'config.json', 'security-helpers.ps1', 'client-helpers.ps1', 'client-glass.ps1', 'brand.png', 'brand.ico', 'notification-helpers.ps1', 'startup-notifier.exe',
         }
         assert set(payload) == expected
         for name, encoded in payload.items():
@@ -73,6 +73,10 @@ def main():
             if name == 'config.json':
                 cfg = json.loads(data)
                 assert [cfg[key] for key in ('Account', 'Password', 'PortalUrl')] == ['', '', '']
+            elif name == 'startup-notifier.exe':
+                assert data.startswith(b'MZ')
+                notice=root/'verified-user-session-notifier.exe';notice.write_bytes(data)
+                subprocess.run([str(notice),'--self-test'],check=True,timeout=25)
             else:
                 assert data == (ROOT / 'src' / name).read_bytes(), name
         if args.smoke_dir:

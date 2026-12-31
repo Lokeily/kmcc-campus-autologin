@@ -41,7 +41,7 @@ CORE = [
     'setup-task.ps1',
     'uninstall.ps1',
     'elevate.ps1', 'install-admin.bat',
-    'ui-wizard.ps1', 'toast.ps1', 'security-helpers.ps1', 'client-helpers.ps1', 'client-glass.ps1', 'brand.png', 'brand.ico',
+    'ui-wizard.ps1', 'toast.ps1', 'security-helpers.ps1', 'client-helpers.ps1', 'client-glass.ps1', 'brand.png', 'brand.ico', 'notification-helpers.ps1',
     u'使用说明.txt',
 ]
 
@@ -51,6 +51,7 @@ BLANK_CFG = {
     "AccountSuffix": "", "CampusWifiSsid": "", "CampusIpRegex": "",
     "ProbeHosts": ["223.5.5.5", "114.114.114.114", "119.29.29.29"],
     "BootWifiAlwaysConnect": True,
+    "StartupNotify": False,
     "ProbePort": 53, "ProbeTimeoutMs": 600,
     "OnlineCheckSec": 0.3, "FastRetryGap": 0.3,
 }
@@ -128,6 +129,19 @@ if args.bat_only:
     raise SystemExit(0)
 
 # ---------- 2) 图形版 .exe ----------
+frameworks = [os.path.join(os.environ.get('SystemRoot', r'C:\Windows'), 'Microsoft.NET', x, 'v4.0.30319') for x in ('Framework64', 'Framework')]
+csc = next((os.path.join(f, 'csc.exe') for f in frameworks if os.path.isfile(os.path.join(f, 'csc.exe'))), None)
+if not csc:
+    raise SystemExit('Windows .NET Framework compiler required for the user-session startup notifier')
+notice = os.path.join(TMP, 'startup-notifier.exe')
+notice_src = os.path.join(ROOT, 'tools', 'startup-notifier.cs')
+subprocess.run([csc, '/nologo', '/target:winexe', '/optimize+', '/codepage:65001', '/out:'+notice,
+                '/win32icon:'+os.path.join(SRC,'brand.ico'),
+                '/reference:System.dll,System.Core.dll,System.Drawing.dll,System.Windows.Forms.dll,System.Management.dll,System.Web.Extensions.dll',
+                notice_src], check=True, timeout=60)
+with open(notice,'rb') as f:
+    payload['startup-notifier.exe'] = f.read()
+subprocess.run([notice,'--self-test'], check=True, timeout=20)
 d = {}
 for name, data in payload.items():
     d[name] = base64.b64encode(data).decode('ascii')

@@ -80,6 +80,20 @@ if (Test-Path $vbs) {
     else { Log '[!] 启动项 vbs 删除失败' }
 }
 
+# Signal and stop only this installation's user-session notifier, since Windows
+# cannot delete an executable that is still running. No new task or service is involved.
+try{
+    $marker=Join-Path $Dir 'startup-notify.enabled'
+    if(Test-Path -LiteralPath $marker){Remove-Item -LiteralPath $marker -Force -ErrorAction Stop}
+    $noticeExe=[IO.Path]::GetFullPath((Join-Path $Dir 'startup-notifier.exe'))
+    foreach($notice in @(Get-CimInstance Win32_Process -Filter "Name='startup-notifier.exe'" -ErrorAction SilentlyContinue)){
+        if($notice.ExecutablePath -and [string]::Equals([IO.Path]::GetFullPath($notice.ExecutablePath),$noticeExe,[StringComparison]::OrdinalIgnoreCase)){
+            Stop-Process -Id $notice.ProcessId -ErrorAction SilentlyContinue
+        }
+    }
+    $noticeLink=Join-Path ([Environment]::GetFolderPath([Environment+SpecialFolder]::Startup)) 'KMCC-Startup-Notification.lnk'
+    if(Test-Path -LiteralPath $noticeLink){Remove-Item -LiteralPath $noticeLink -Force -ErrorAction Stop}
+}catch{Log '[!] 当前用户通知启动项未能完全移除'}
 # 4a) 删除安全部署目录(%ProgramData%\CampusAutoLogin, 脚本副本+数据指针)
 $secDir = Join-Path $env:ProgramData 'CampusAutoLogin'
 if (Test-Path -LiteralPath $secDir) {

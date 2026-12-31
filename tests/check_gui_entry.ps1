@@ -20,6 +20,8 @@ public static class KmccPreviewExit {
 }
 '@
 $exe=$null;$ui=$null
+$noticeLink=Join-Path ([Environment]::GetFolderPath([Environment+SpecialFolder]::Startup)) 'KMCC-Startup-Notification.lnk'
+$noticeBefore=Test-Path -LiteralPath $noticeLink
 try {
     $exe=[Diagnostics.Process]::Start($psi)
     $deadline=(Get-Date).AddSeconds(65);$trace=Join-Path $temp 'campus_install_trace.txt'
@@ -36,6 +38,7 @@ try {
     $cfg=Get-Content -LiteralPath (Join-Path $data 'config.json') -Raw -Encoding UTF8|ConvertFrom-Json
     if($cfg.Account -or $cfg.Password -or $cfg.PortalUrl){throw 'Entry unexpectedly populated private settings'}
     if(Get-ScheduledTask -TaskName 'CampusAutoLogin' -ErrorAction SilentlyContinue){throw 'Opening installer registered a task without consent.'}
+    if((Test-Path -LiteralPath $noticeLink) -ne $noticeBefore -or (Test-Path -LiteralPath (Join-Path $data 'startup-notify.enabled'))){throw 'Opening installer enabled startup notification without consent.'}
     # Hold a process handle before close; Get-Process does not retain exit codes on all PS 5.1 hosts.
     $handle=$ui.Handle
     if(-not $ui.CloseMainWindow()){throw 'Cannot close client window'}
@@ -46,7 +49,7 @@ try {
     if($boot -notmatch 'main-exit' -or $boot -match 'LOAD-ERROR|loop-error'){throw 'Application did not finish its normal close path'}
 
     [void][IO.Directory]::CreateDirectory($OutputDir)
-    @{PackageEntryOpened=$true;VisibleNativeWindow=$true;CleanExit=$true;BlankCredentials=$true;RegisteredTask=$false;LoginAttempted=$false} |
+    @{PackageEntryOpened=$true;VisibleNativeWindow=$true;CleanExit=$true;BlankCredentials=$true;RegisteredTask=$false;StartupNotifierOptInOnly=$true;LoginAttempted=$false} |
         ConvertTo-Json|Set-Content -LiteralPath (Join-Path $OutputDir 'real-entry.json') -Encoding UTF8
 }finally{
     if($ui -and -not $ui.HasExited){$ui.Kill()}
