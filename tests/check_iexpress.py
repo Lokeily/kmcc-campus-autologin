@@ -55,11 +55,14 @@ def main():
         # Only read/extract the archive. Never run the generated EXE or its scripts.
         subprocess.run(['expand.exe', '-F:*', str(cabinet), str(unpack)], check=True, timeout=30)
         assert {p.name for p in unpack.iterdir()} == {'payload.dat', 'run.ps1', 'invis.vbs'}
+        launcher = (unpack / 'run.ps1').read_text(encoding='utf-8-sig')
+        assert 'schtasks.exe /End' not in launcher and 'Stop-Process' not in launcher
+        assert '__campus_unpack' not in launcher, 'Shared temporary path returned'
         payload = json.loads((unpack / 'payload.dat').read_text(encoding='ascii'))
         expected = {
             'campus-autologin.ps1', 'setup-task.ps1', 'uninstall.ps1',
             'elevate.ps1', 'install-admin.bat', 'ui-wizard.ps1', 'toast.ps1',
-            '使用说明.txt', 'config.json', 'security-helpers.ps1', 'client-helpers.ps1',
+            '使用说明.txt', 'config.json', 'security-helpers.ps1', 'client-helpers.ps1', 'client-glass.ps1',
         }
         assert set(payload) == expected
         for name, encoded in payload.items():
