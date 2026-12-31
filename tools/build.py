@@ -41,7 +41,7 @@ CORE = [
     'setup-task.ps1',
     'uninstall.ps1',
     'elevate.ps1', 'install-admin.bat',
-    'ui-wizard.ps1', 'toast.ps1', 'security-helpers.ps1', 'client-helpers.ps1', 'client-glass.ps1',
+    'ui-wizard.ps1', 'toast.ps1', 'security-helpers.ps1', 'client-helpers.ps1', 'client-glass.ps1', 'brand.png', 'brand.ico',
     u'使用说明.txt',
 ]
 
@@ -237,6 +237,8 @@ build_start = time.time()
 subprocess.run([iexpress, '/N', '/Q', os.path.join(TMP, 'gui.sed')], check=True, timeout=120)
 time.sleep(3)
 if os.path.exists(exe_tmp) and os.path.getmtime(exe_tmp) >= build_start - 5:
+    from brand_exe import set_icon
+    set_icon(exe_tmp, os.path.join(SRC, 'brand.ico'))
     exe_path = os.path.join(STAGE, u'KMCC校园网无感连接-安装版.exe')
     shutil.copy2(exe_tmp, exe_path)
     publish(bat_path, zip_path, exe_path)

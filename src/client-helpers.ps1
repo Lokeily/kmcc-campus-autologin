@@ -8,7 +8,7 @@ function Get-CampusInputValidation([string]$Account, [string]$Password, [string]
         return [pscustomobject]@{ Valid=$false; Field='Password'; Message='请输入有效的上网密码。'; Portal='' }
     }
     if ([string]::IsNullOrWhiteSpace($Portal)) {
-        if ($RequirePortal) { return [pscustomobject]@{ Valid=$false; Field='Portal'; Message='请输入认证页地址，或先连接校园网以便自动识别。'; Portal='' } }
+        if ($RequirePortal) { return [pscustomobject]@{ Valid=$false; Field='Portal'; Message='请填写并核对本校认证页地址。'; Portal='' } }
         return [pscustomobject]@{ Valid=$true; Field=''; Message=''; Portal='' }
     }
     $candidate = $Portal.Trim()
@@ -25,7 +25,13 @@ function Get-CampusInputValidation([string]$Account, [string]$Password, [string]
 function Get-CampusLocalMetrics([string]$InstallDir, [datetime]$Now = (Get-Date)) {
     $result = [pscustomobject]@{
         HasConfig=(Test-Path -LiteralPath (Join-Path $InstallDir 'config.json') -PathType Leaf)
-        Alive=$false; Heartbeat='暂无记录'; Paused=$false; PauseRemaining=''; Drops=$null; AvgMs=$null
+        Configured=$false; Alive=$false; Heartbeat='暂无记录'; Paused=$false; PauseRemaining=''; Drops=$null; AvgMs=$null
+    }
+    if($result.HasConfig){
+        try {
+            $cfg=Get-Content -LiteralPath (Join-Path $InstallDir 'config.json') -Raw -Encoding UTF8|ConvertFrom-Json
+            $result.Configured=(-not [string]::IsNullOrWhiteSpace([string]$cfg.Account) -and -not [string]::IsNullOrWhiteSpace([string]$cfg.PortalUrl))
+        } catch { }
     }
     try {
         $pausePath = Join-Path $InstallDir 'pause.flag'
@@ -61,7 +67,7 @@ function Get-CampusDiagnosticText([string]$InstallDir, [string]$Version, [string
         'KMCC 客户端诊断摘要（本地生成，未上传）',
         "软件版本：$Version",
         "系统版本：$([Environment]::OSVersion.VersionString)",
-        "配置文件：$(if ($m.HasConfig) {'存在（不包含内容）'} else {'未配置'})",
+        "配置文件：$(if ($m.Configured) {'已有设置（不包含内容）'} elseif($m.HasConfig) {'文件存在，尚未配置'}else {'未配置'})",
         "守护心跳：$($m.Heartbeat)",
         "自动联网：$(if ($m.Paused) {'暂停'} elseif ($m.Alive) {'守护有心跳'} else {'状态待确认'})",
         "网络检测：$safeNetwork",
@@ -83,7 +89,7 @@ function Get-CampusDiagnosticText([string]$InstallDir, [string]$Version, [string
     } catch { }
     $summary += '最近最多 100 行守护日志（只统计事件类型，不含原文）：'
     foreach ($key in $counts.Keys) { $summary += "  ${key}：$($counts[$key])" }
-    $summary += '隐私：未读取配置内容，未导出原始日志、账号、密码、地址、设备名、WiFi 名称或安装路径。'
+    $summary += '隐私：未导出配置内容或原始日志、账号、密码、地址、设备名、WiFi 名称或安装路径。'
     return ($summary -join "`r`n")
 }
 
@@ -133,4 +139,22 @@ function Save-CampusClientConfig([string]$Path, $Config) {
     } finally {
         if (Test-Path -LiteralPath $temp) { Remove-Item -LiteralPath $temp -Force -ErrorAction SilentlyContinue }
     }
+}
+
+# Deployment and user settings are separate. Do not mutate either file on
+# cancellation or uncertain/failed elevated setup. The caller must have verified
+# the existing setup-task process returned success before committing.
+function Complete-CampusClientSetup([string]$InstallDir, $Config, [bool]$DeploymentVerified) {
+    if (-not $DeploymentVerified) {
+        return [pscustomobject]@{ Committed=$false; PauseCleared=$false }
+    }
+    Save-CampusClientConfig (Join-Path $InstallDir 'config.json') $Config
+    # Only after successful atomic save: the user's explicit enable action may
+    # clear an existing pause. If removal fails, report that fact independently.
+    $pause=Join-Path $InstallDir 'pause.flag'
+    try {
+        if (Test-Path -LiteralPath $pause) { Remove-Item -LiteralPath $pause -Force -ErrorAction Stop }
+        $cleared=-not (Test-Path -LiteralPath $pause -ErrorAction Stop)
+    } catch { $cleared=$false }
+    return [pscustomobject]@{ Committed=$true; PauseCleared=$cleared }
 }

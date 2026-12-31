@@ -48,6 +48,9 @@ def main():
         )
         assert {p.suffix for p in out.iterdir()} == {'.bat', '.zip', '.exe'}
         exe = next(out.glob('*.exe'))
+        sys.path.insert(0, str(ROOT/'tools'))
+        from brand_exe import verify_icon
+        verify_icon(exe, ROOT/'src'/'brand.ico')
         cabinet = root / 'embedded.cab'
         cabinet.write_bytes(find_cab(exe.read_bytes()))
         unpack = root / 'unpack'
@@ -62,7 +65,7 @@ def main():
         expected = {
             'campus-autologin.ps1', 'setup-task.ps1', 'uninstall.ps1',
             'elevate.ps1', 'install-admin.bat', 'ui-wizard.ps1', 'toast.ps1',
-            '使用说明.txt', 'config.json', 'security-helpers.ps1', 'client-helpers.ps1', 'client-glass.ps1',
+            '使用说明.txt', 'config.json', 'security-helpers.ps1', 'client-helpers.ps1', 'client-glass.ps1', 'brand.png', 'brand.ico',
         }
         assert set(payload) == expected
         for name, encoded in payload.items():
