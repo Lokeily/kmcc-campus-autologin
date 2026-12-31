@@ -7,6 +7,7 @@
 param([string]$InstallDir = (Join-Path $env:LOCALAPPDATA 'CampusAutoLogin'))
 
 $ErrorActionPreference = 'Stop'
+. (Join-Path $PSScriptRoot 'security-helpers.ps1')
 $bootLog = Join-Path $env:TEMP 'campus_ui_boot.txt'
 try { "[$(Get-Date -Format 'HH:mm:ss')] 1-boot" | Set-Content $bootLog -Encoding UTF8 } catch { }
 # 加载期崩溃陷阱: 任何致命错误都写入 boot 日志(行号+信息), 便于远程排障
@@ -81,15 +82,6 @@ $presets = @(
 )
 # ================= 自动检测 =================
 # 密码加解密(DPAPI LocalMachine: 绑定本机, 配置文件被拷走也无法解密)
-function Protect-Pwd([string]$plain) {
-    try {
-        Add-Type -AssemblyName System.Security -ErrorAction SilentlyContinue
-        if ([string]::IsNullOrEmpty($plain)) { return '' }
-        $bytes = [Text.Encoding]::UTF8.GetBytes($plain)
-        $enc = [System.Security.Cryptography.ProtectedData]::Protect($bytes, $null, [System.Security.Cryptography.DataProtectionScope]::LocalMachine)
-        return 'dpapi:' + [Convert]::ToBase64String($enc)
-    } catch { return $plain }
-}
 function Unprotect-Pwd([string]$raw) {
     if ([string]::IsNullOrEmpty($raw)) { return '' }
     if (-not $raw.StartsWith('dpapi:')) { return $raw }   # 旧版明文
@@ -981,11 +973,18 @@ function Test-UpdateResult {
             if ([int]$note[$cut - 1] -ge 0xD800 -and [int]$note[$cut - 1] -le 0xDBFF) { $cut-- }
             $note = $note.Substring(0, $cut) + '…'
         }
+        $asset = Get-CampusVerifiedAsset $rel
+        $how = if ($asset) {
+            '立即下载并校验安装包，校验成功后才启动？'
+        } else {
+            '本次发布缺少可核验的安装包摘要，不会自动运行。是否打开官方 Releases 页面手动下载？'
+        }
         $ans = [System.Windows.Forms.MessageBox]::Show(
-            "发现新版本 $tag（当前 $AppVersion）`n`n更新内容：`n$note`n`n立即更新？`n（将下载新版安装包并自动覆盖安装，账号密码与配置会保留）",
+            "发现新版本 $tag（当前 $AppVersion）`n`n更新内容：`n$note`n`n$how",
             '发现新版本', 'YesNo', 'Question')
         if ($ans -eq [System.Windows.Forms.DialogResult]::Yes) {
-            Invoke-SelfUpdate $tag
+            if ($asset) { Invoke-SelfUpdate $tag $asset }
+            else { Open-CampusManualUpdate }
         } else {
             $st.SkippedVersion = $tag
             Save-UiState $st
@@ -996,12 +995,18 @@ function Test-UpdateResult {
     }
 }
 
-# 一键自更新: 下载固定 asset 名到 TEMP 并启动(新包会走覆盖安装流程)
-function Invoke-SelfUpdate([string]$tag) {
-    if ($form.IsDisposed) { return }
+# 手动下载保持为用户主动选择的官方入口，不执行下载文件。
+function Open-CampusManualUpdate {
+    Start-Process -FilePath 'https://github.com/Lokeily/kmcc-campus-autologin/releases' -ErrorAction Stop
+}
+
+# 仅在官方发布提供可核验摘要时使用精确版本的资产地址，完整性校验通过后才运行。
+function Invoke-SelfUpdate([string]$tag, $asset) {
+    if ($form.IsDisposed -or -not $asset) { return }
+    $tmp = Join-Path $env:TEMP ('KMCC_update_' + [guid]::NewGuid().ToString('N') + '.exe')
+    $wc = $null
+    $started = $false
     try {
-        $url = "https://github.com/$updateRepo/releases/latest/download/KMCC-Campus-AutoConnect.exe"
-        $tmp = Join-Path $env:TEMP 'KMCC_update_setup.exe'
         Log "→ 正在下载 $tag 安装包 ..." 'info'
         Set-Step 50 '下载新版本...'
         Start-Progress
@@ -1009,27 +1014,36 @@ function Invoke-SelfUpdate([string]$tag) {
         $wc = New-Object System.Net.WebClient
         $wc.Headers.Add('User-Agent', 'KMCC-Updater')
         $wc.Proxy = $null
-        $dl = $wc.DownloadFileTaskAsync($url, $tmp)
+        $dl = $wc.DownloadFileTaskAsync($asset.Url, $tmp)
         while (-not $dl.IsCompleted) {
             [System.Windows.Forms.Application]::DoEvents()
             Start-Sleep -Milliseconds 120
-            if ($form.IsDisposed) {   # 用户关闭窗口: 取消本次更新, 不启动安装程序
-                try { $dl.CancelAsync() } catch { }
+            if ($form.IsDisposed) {
+                try { $wc.CancelAsync() } catch { }
                 return
             }
         }
-        if (-not $dl.IsCompleted -or -not (Test-Path $tmp) -or (Get-Item $tmp).Length -lt 100KB) {
-            Log '✗ 下载失败，请稍后重试或到 GitHub Releases 手动下载' 'err'
-            Stop-Progress
-            return
+        if ($form.IsDisposed) { return }
+        if ($dl.IsFaulted -or $dl.IsCanceled -or -not (Test-CampusAssetFile $tmp $asset)) {
+            throw '安装包下载或完整性验证未通过；文件未启动。'
         }
-        Log '✓ 下载完成，正在启动新版安装程序（覆盖安装，配置保留）...' 'ok'
+        Log '✓ 安装包完整性已验证，正在启动新版安装程序（配置保留）...' 'ok'
         Set-Step 100 '正在启动安装...'
-        Start-Process -FilePath $tmp
+        Start-Process -FilePath $tmp -ErrorAction Stop
+        $started = $true
         Start-Sleep -Milliseconds 800
         if (-not $form.IsDisposed) { $form.Close() }
     } catch {
-        if (-not $form.IsDisposed) { Log "✗ 更新失败: $($_.Exception.Message)" 'err'; Stop-Progress }
+        if (-not $form.IsDisposed) {
+            Log '✗ 更新未完成，未启动未经验证的文件。可前往官方 GitHub Releases 手动下载。' 'err'
+            Stop-Progress
+            $manual = [System.Windows.Forms.MessageBox]::Show('自动更新未完成。是否打开官方 Releases 页面手动下载？',
+                '更新提示','YesNo','Warning')
+            if ($manual -eq [System.Windows.Forms.DialogResult]::Yes) { Open-CampusManualUpdate }
+        }
+    } finally {
+        if ($wc) { $wc.Dispose() }
+        if (-not $started) { Remove-Item -LiteralPath $tmp -Force -ErrorAction SilentlyContinue }
     }
 }
 
@@ -1167,7 +1181,7 @@ $btnInstall.Add_Click({
             SchoolName     = $preset.Name
             PortalUrl      = $portal
             Account        = $user
-            Password       = (Protect-Pwd $pwd)
+            Password       = (Protect-CampusPassword $pwd)
             PasswordMode   = $ap.Mode
             AuthPid        = $ap.Pid
             Calg           = $ap.Calg

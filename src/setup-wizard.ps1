@@ -9,6 +9,8 @@ $ProgressPreference    = 'SilentlyContinue'
 try { $host.UI.RawUI.WindowTitle = 'KMCC校园网无感连接' } catch { }
 
 $dir         = $PSScriptRoot
+try { . (Join-Path $dir 'security-helpers.ps1') } catch { Write-Host '[X] 安全组件加载失败，请重新解包。'; exit 1 }
+if (-not (Get-Command Protect-CampusPassword -ErrorAction SilentlyContinue)) { Write-Host '[X] 安全组件缺失，请重新解包。'; exit 1 }
 $mainScript  = Join-Path $dir 'campus-autologin.ps1'
 $setupScript = Join-Path $dir 'setup-task.ps1'
 $cfgPath     = Join-Path $dir 'config.json'
@@ -203,17 +205,16 @@ if ($ipRegex) { Show "  [OK] 校园网段: $ipRegex" } else { Show '  [-] 未取
 Hr
 
 # 写配置
+try {
+    $protectedPwd = Protect-CampusPassword $pwd
+} catch {
+    Show '[X] Windows 密码保护不可用，已取消保存，原配置未修改。'
+    exit 1
+}
 $cfg = [ordered]@{
     PortalUrl      = $portal
     Account        = $acct
-    Password       = $(
-        try {
-            Add-Type -AssemblyName System.Security -ErrorAction SilentlyContinue
-            $b = [Text.Encoding]::UTF8.GetBytes($pwd)
-            $e = [System.Security.Cryptography.ProtectedData]::Protect($b, $null, [System.Security.Cryptography.DataProtectionScope]::LocalMachine)
-            'dpapi:' + [Convert]::ToBase64String($e)
-        } catch { $pwd }
-    )
+    Password       = $protectedPwd
     PasswordMode   = $ap.Mode
     AuthPid        = $ap.Pid
     Calg           = $ap.Calg
