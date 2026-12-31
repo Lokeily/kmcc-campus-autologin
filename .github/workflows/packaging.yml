@@ -64,3 +64,39 @@ jobs:
       - name: Verify security controls offline
         shell: powershell
         run: ./tests/check_security.ps1
+  windows-client-preview:
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Client logic regression
+        shell: powershell
+        run: ./tests/check_client.ps1
+      - name: Build real installer and unpack exact client payload
+        shell: powershell
+        run: |
+          $out = Join-Path $env:RUNNER_TEMP 'kmcc-preview-output'
+          $payload = Join-Path $env:RUNNER_TEMP 'kmcc-preview-payload'
+          python tests/check_iexpress.py --output-dir $out --smoke-dir $payload
+          if ($LASTEXITCODE -ne 0) { throw 'Build or payload verification failed' }
+          $data = Join-Path $env:RUNNER_TEMP 'kmcc-preview-data'
+          $gui = Join-Path $out 'ui-smoke'
+          powershell.exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $payload 'ui-wizard.ps1') -InstallDir $data -OfflineSmokeOutput $gui
+          if ($LASTEXITCODE -ne 0) { throw 'Actual WinForms smoke failed' }
+          foreach ($file in @('ui-smoke.json','client-wide.png','client-compact.png')) {
+            if (-not (Test-Path -LiteralPath (Join-Path $gui $file))) { throw "Missing GUI evidence: $file" }
+          }
+          $result = Get-Content -LiteralPath (Join-Path $gui 'ui-smoke.json') -Raw | ConvertFrom-Json
+          if (-not $result.GuiVisible -or -not $result.WideLayout -or -not $result.CompactLayout -or $result.NetworkAccess -or $result.TaskRegistration) {
+            throw 'GUI validation evidence incomplete'
+          }
+      - name: Store verified preview installer and actual WinForms renders
+        uses: actions/upload-artifact@v4
+        with:
+          name: KMCC-Windows-v1.3.0-preview
+          path: ${{ runner.temp }}/kmcc-preview-output/
+          retention-days: 14
+          if-no-files-found: error
