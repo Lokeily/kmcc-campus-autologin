@@ -1841,6 +1841,10 @@ public sealed class CampusCapturedFrame : IDisposable {
 }
 public sealed class CampusDesktopRecorder : IDisposable {
     [DllImport("user32.dll")]static extern IntPtr GetForegroundWindow();
+    [DllImport("user32.dll")]static extern IntPtr GetDC(IntPtr hwnd);
+    [DllImport("user32.dll")]static extern int ReleaseDC(IntPtr hwnd,IntPtr dc);
+    [DllImport("gdi32.dll",SetLastError=true)]static extern bool BitBlt(IntPtr dest,int x,int y,int w,int h,IntPtr source,int sx,int sy,uint operation);
+    public int Attempts,BadSamples,Errors;public string LastError="";
     readonly List<CampusCapturedFrame> frames=new List<CampusCapturedFrame>();
     readonly ManualResetEvent first=new ManualResetEvent(false);
     readonly Stopwatch watch=new Stopwatch();
@@ -1856,13 +1860,22 @@ public sealed class CampusDesktopRecorder : IDisposable {
             if(GetForegroundWindow()==target){
                 Bitmap b=null;
                 try{
-                    long at=watch.ElapsedMilliseconds;b=new Bitmap(area.Width,area.Height,PixelFormat.Format32bppArgb);
-                    using(var g=Graphics.FromImage(b))g.CopyFromScreen(area.Location,Point.Empty,area.Size,CopyPixelOperation.SourceCopy|CopyPixelOperation.CaptureBlt);
+                    Attempts++;long at=watch.ElapsedMilliseconds;b=new Bitmap(area.Width,area.Height,PixelFormat.Format24bppRgb);
+                    // The GDI CAPTUREBLT flag includes the true native layered veil.
+                    // .NET CopyFromScreen validates a single enum value and may reject OR flags.
+                    IntPtr screen=GetDC(IntPtr.Zero);if(screen==IntPtr.Zero)throw new InvalidOperationException("No screen DC");
+                    try{
+                        using(var g=Graphics.FromImage(b)){
+                            IntPtr dc=g.GetHdc();
+                            try{if(!BitBlt(dc,0,0,area.Width,area.Height,screen,area.X,area.Y,0x40CC0020u))throw new InvalidOperationException("Desktop BitBlt failed");}
+                            finally{g.ReleaseHdc(dc);}
+                        }
+                    }finally{ReleaseDC(IntPtr.Zero,screen);}
                     var c=b.GetPixel(sample.X,sample.Y);
                     if(Math.Abs(c.R-background.R)+Math.Abs(c.G-background.G)+Math.Abs(c.B-background.B)<16){
                         lock(frames)frames.Add(new CampusCapturedFrame{Image=b,ElapsedMs=at});b=null;first.Set();
-                    }
-                }catch{}finally{if(b!=null)b.Dispose();}
+                    }else BadSamples++;
+                }catch(Exception ex){Errors++;LastError=ex.GetType().Name+":"+ex.Message;}finally{if(b!=null)b.Dispose();}
             }
             Thread.Sleep(23);
         }
@@ -1905,7 +1918,7 @@ public sealed class CampusDesktopRecorder : IDisposable {
         $area=[System.Drawing.Rectangle]::new($origin,$form.ClientSize)
         $recorder=[CampusDesktopRecorder]::new($area,$form.Handle,[System.Drawing.Point]::new(($sample.X-$origin.X),($sample.Y-$origin.Y)),$form.BackColor)
         try{
-            Assert-Smoke ($recorder.Start()) 'No real initial desktop frame'
+            $recordingReady=$recorder.Start();Assert-Smoke $recordingReady ('No real initial desktop frame: attempts='+$recorder.Attempts+' samples='+$recorder.BadSamples+' errors='+$recorder.Errors+' '+$recorder.LastError)
             Note-AirMotion
             $heroAction.PerformClick()
             Assert-Smoke ($script:airPage -eq 'Setup' -and $configCard.Visible -and $null -eq $form.AcceptButton) 'Setup route'
