@@ -174,68 +174,25 @@ function Find-PortalUrl {
     return $null
 }
 
-function Detect-AuthParams([string]$portal) {
-    $res = [pscustomobject]@{ Mode = 'md5'; Pid = '2'; Calg = '12345678'; Ok = $false }
-    try {
-        $wc = New-Object CampusTimedWebClient
-        $wc.Proxy = $null
-        $wc.Headers.Add('User-Agent', 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)')
-        $bytes = $wc.DownloadData($portal)
-        $text = $null
-        try { $text = (New-Object System.Text.UTF8Encoding -ArgumentList $false,$true).GetString($bytes) }
-        catch { $text = [System.Text.Encoding]::GetEncoding('GB18030').GetString($bytes) }
-        $all = $text
-        $refs = [regex]::Matches($text, 'src\s*=\s*["'']([^"'']+\.js)["'']') |
-                ForEach-Object { $_.Groups[1].Value } | Select-Object -Unique -First 8
-        foreach ($js in $refs) {
-            try {
-                $base = New-Object Uri -ArgumentList $portal
-                $ju = (New-Object Uri -ArgumentList $base,$js).AbsoluteUri
-                $jb = $wc.DownloadData($ju)
-                $jt = $null
-                try { $jt = (New-Object System.Text.UTF8Encoding -ArgumentList $false,$true).GetString($jb) }
-                catch { $jt = [System.Text.Encoding]::GetEncoding('GB18030').GetString($jb) }
-                $all += "`n" + $jt
-            } catch { }
-        }
-        $isMd5 = ($all -match '(?i)md5|xproc')
-        $pv = $null; $cv = $null
-        if ($all -match '\bpid\s*=\s*["'']?([0-9A-Za-z]{1,10})["'']?') { $pv = $Matches[1] }
-        if ($all -match '\bcalg\s*=\s*["'']?([0-9A-Za-z]{1,16})["'']?') { $cv = $Matches[1] }
-        $res.Mode = if ($isMd5) { 'md5' } else { 'plain' }
-        if ($pv) { $res.Pid = $pv }
-        if ($cv) { $res.Calg = $cv }
-        $res.Ok = $true
-    } catch { } finally { if($wc){$wc.Dispose()} }
-    return $res
-}
 
-# 探测目标自动优选: 实测各候选 DNS 的 TCP:53 延迟, 选最快且 3/3 成功的两个
-# 换学校/换网络环境时自动适配, 不再写死固定目标
-function Select-BestProbeHosts {
-    $candidates = @('223.5.5.5', '114.114.114.114', '8.8.8.8', '119.29.29.29', '9.9.9.9')
-    $results = @()
-    foreach ($h in $candidates) {
-        $ok = 0; $sum = 0.0
-        for ($i = 0; $i -lt 3; $i++) {
-            try {
-                $c = New-Object System.Net.Sockets.TcpClient
-                $sw = [System.Diagnostics.Stopwatch]::StartNew()
-                $iar = $c.BeginConnect($h, 53, $null, $null)
-                if ($iar.AsyncWaitHandle.WaitOne(700) -and $c.Connected) { $ok++; $sum += $sw.Elapsed.TotalMilliseconds }
-                $c.Close(); $sw.Stop()
-            } catch { }
-            Start-Sleep -Milliseconds 50
+function Invoke-CampusPassiveWork([string]$Kind,[string]$Value=''){
+    if($Kind -notin @('portal','hosts','fixture')){throw 'Unknown passive check'}
+    if(($Kind -eq 'fixture') -ne $offlineSmoke){throw 'Passive check mode mismatch'}
+    $worker=[PowerShell]::Create()
+    try{
+        [void]$worker.AddScript('param($helpers,$kind,$value) . $helpers; switch($kind) { portal {Detect-AuthParams $value}; hosts {Select-BestProbeHosts}; fixture { [pscustomobject]@{Done=$true} } }').AddArgument((Join-Path $PSScriptRoot 'client-helpers.ps1')).AddArgument($Kind).AddArgument($Value)
+        $handle=$worker.BeginInvoke()
+        $deadline=(Get-Date).AddSeconds(55)
+        while(-not $handle.IsCompleted){
+            [System.Windows.Forms.Application]::DoEvents()
+            if((Get-Date) -gt $deadline){$worker.Stop();throw '检测时间过长，请检查网络后重试。'}
+            Start-Sleep -Milliseconds 60
         }
-        if ($ok -ge 3) { $results += [pscustomobject]@{ Host = $h; Avg = [int]($sum / 3) } }
-    }
-    $best = @($results | Sort-Object Avg | Select-Object -First 2)
-    if ($best.Count -ge 2) {
-        return @{ Hosts = @($best | ForEach-Object { $_.Host }); Detail = (($best | ForEach-Object { "$($_.Host)($($_.Avg)ms)" }) -join ', ') }
-    }
-    return @{ Hosts = @('223.5.5.5', '114.114.114.114'); Detail = '223.5.5.5, 114.114.114.114 (默认)' }
+        $result=@($worker.EndInvoke($handle))
+        if($worker.HadErrors -or $result.Count -eq 0){throw '未获得检测结果，请重试。'}
+        return $result[-1]
+    } finally {$worker.Dispose()}
 }
-
 
 function Guess-CampusRegex([string]$ip) {
     if ($ip -match '^172\.(1[6-9]|2[0-9]|3[01])\.') { return '^172\.(1[6-9]|2[0-9]|3[01])\.' }
@@ -349,7 +306,7 @@ function New-Field([string]$caption, [int]$y, [string]$value, [bool]$isPwd, [boo
     $wrap=New-Object System.Windows.Forms.Panel
     $wrap.SetBounds((S 20),($y+(S 26)),(S 360),(S 44))
     $wrap.BackColor=[System.Drawing.Color]::FromArgb(235,242,251)
-    $right=if($showEye){64}else{12}
+    $right=if($showEye){78}else{12}
     $wrap.Padding=[System.Windows.Forms.Padding]::new((S 12),(S 10),(S $right),(S 6))
     $configCard.Controls.Add($wrap)
     $tb=New-Object System.Windows.Forms.TextBox
@@ -363,7 +320,7 @@ function New-Field([string]$caption, [int]$y, [string]$value, [bool]$isPwd, [boo
     $tb.Add_Leave({if($script:airColors){$this.Parent.BackColor=$script:airColors.Tint}})
     if ($showEye) {
         $eye=New-UiButton '显示' $false
-        $eye.SetBounds(($wrap.Width-(S 59)),(S 6),(S 52),(S 32))
+        $eye.SetBounds(($wrap.Width-(S 70)),(S 3),(S 64),(S 32))
         $eye.Anchor='Top, Right';$eye.AccessibleName='显示或隐藏密码';$eye.TabStop=$true
         $eye.Tag=$tb
         $eye.Add_Click({
@@ -798,10 +755,11 @@ $btnCopy.Add_Click({
     catch{Log '剪贴板暂不可用，可改用导出诊断。' 'warn'}
 })
 $btnExport.Add_Click({Export-Diagnostic})
-$btnHelp.Add_Click({
+function Show-CampusHelp {
     if($offlineSmoke){return}
     [void][System.Windows.Forms.MessageBox]::Show("1. 选择自己的校区，填写校园网账号和密码。`n2. 点击保存并启用自动联网，确认管理员提示。`n3. 平时可查看状态、暂停或恢复自动联网。`n4. 公网可达不等于已确认校园网认证；如异常，可刷新并复制诊断摘要。`n`n密码错误时请先核对账号，不要反复尝试。诊断不包含凭据或原始日志。",'使用帮助','OK','Information')
-})
+}
+$btnHelp.Add_Click({Show-CampusHelp})
 
 # The app is arranged by intent: observe, configure, diagnose.
 $script:airPage='Overview';$script:appearance='System'
@@ -842,8 +800,8 @@ $operationBand.Visible=$false
 $assistCard=New-Object CampusSignalSurface;$canvas.Controls.Add($assistCard)
 $assistMark=New-Object CampusSignalSurface;$assistMark.Material='brand';$assistCard.Controls.Add($assistMark)
 $assistTitle=Add-AirLabel $assistCard '轻松连接' 14 $true
-$assistText=Add-AirLabel $assistCard "1. 选择你的校区。`r`n2. 输入校园网账号及密码。`r`n3. 确认启用。`r`n`r`n不会上传凭据。" 10 $false
-$assistHelp=New-UiButton '查看使用指南';$assistHelp.Add_Click({$btnHelp.PerformClick()});$assistHelp.TabIndex=0;$assistCard.Controls.Add($assistHelp)
+$assistText=Add-AirLabel $assistCard "1. 选择你的校区。`r`n2. 填写本人账号、密码。`r`n3. 确认管理员提示。`r`n凭据留在本机。" 10 $false
+$assistHelp=New-UiButton '查看使用指南';$assistHelp.Add_Click({Show-CampusHelp});$assistHelp.TabIndex=0;$assistCard.Controls.Add($assistHelp)
 $hero=New-Object CampusSignalSurface;$hero.Material='signal'
 $canvas.Controls.Add($hero)
 $heroEyebrow=Add-AirLabel $hero '你的连接 · CONNECTION' 9 $true
@@ -984,7 +942,7 @@ function Fit-Window {
             $navBar.SetBounds((S 13),(S 130),($rail-(S 26)),(S 160))
             $i=0;foreach($k in 'Overview','Setup','Tools'){$b=$script:nav[$k];$b.Leading=$true;$b.Glyph=$k;$b.SetBounds(0,($i*(S 52)),$navBar.Width,(S 45));$i++}
             $themeButton.SetBounds((S 16),([Math]::Max((S 307),$fullH-(S 92))),($rail-(S 32)),(S 39))
-            $themeButton.Leading=$true
+            $themeButton.Leading=$true;$themeButton.Glyph='Moon'
             $railFooter.Visible=$fullH -ge (S 425)
             $railFooter.SetBounds((S 25),($fullH-(S 45)),($rail-(S 50)),(S 32))
             $railNote.Visible=$fullH -ge (S 530)
@@ -994,7 +952,7 @@ function Fit-Window {
             $brand.SetBounds((S 60),(S 11),(S 153),(S 28))
             $subtitle.SetBounds((S 61),(S 39),(S 138),(S 16))
             $navSection.Visible=$false;$railFooter.Visible=$false;$railNote.Visible=$false
-            $themeButton.SetBounds(($fullW-(S 118)),(S 15),(S 101),(S 35));$themeButton.Leading=$false
+            $themeButton.SetBounds(($fullW-(S 118)),(S 15),(S 101),(S 35));$themeButton.Leading=$false;$themeButton.Glyph=''
             $navBar.SetBounds((S 17),(S 67),($fullW-(S 34)),(S 40));$seg=[int](($navBar.Width-(S 8))/3)
             $i=0;foreach($k in 'Overview','Setup','Tools'){$b=$script:nav[$k];$b.Leading=$false;$b.Glyph='';$b.SetBounds(((S 4)+$seg*$i),(S 2),$seg,(S 36));$i++}
         }
@@ -1021,7 +979,7 @@ function Fit-Window {
             $statusCard.SetBounds($left,$y,$cw,$sh)
             $statusTitle.SetBounds($inset,(S 12),($inner-(S 114)),(S 34))
             $btnRefresh.SetBounds(($cw-$inset-(S 108)),(S 12),(S 108),(S 34))
-            $chipPanel.SetBounds($inset,(S 56),$inner,(S 43))
+            $chipPanel.SetBounds($inset,(S 56),$inner,(S 43));$chipPanel.Region=$null
             $half=[int](($inner-(S 12))/2)
             $chipDaemon.SetBounds(0,0,$half,(S 41));$chipNet.SetBounds(($half+(S 12)),0,$half,(S 41))
             $statusNote.SetBounds($inset,(S 103),$inner,(S 26));$heartbeatLabel.SetBounds($inset,(S 131),$inner,(S 22))
@@ -1386,7 +1344,7 @@ $btnInstall.Add_Click({
         # 3. 认证方式: 自动探测 > 预设
         Set-Step 25 '识别认证参数...'
         Log '→ 正在识别认证方式 ...'
-        $ap = Detect-AuthParams $portal
+        $ap = Invoke-CampusPassiveWork 'portal' $portal
         if (-not $ap.Ok) {
             $ap.Mode = $preset.Mode; $ap.Pid = $preset.Pid; $ap.Calg = $preset.Calg
             Log '· 未读到参数，使用预设值' 'warn'
@@ -1412,7 +1370,7 @@ $btnInstall.Add_Click({
         # 4.5 探测目标自动优选(实测延迟, 换网络环境自适应)
         Set-Step 38 '优选探测目标...'
         Log '→ 正在实测各探测目标延迟 ...'
-        $probeSel = Select-BestProbeHosts
+        $probeSel = Invoke-CampusPassiveWork 'hosts'
         Log '✓ 已优选连通性探测目标' 'ok'
 
         # 5. Prepare the protected config in memory only; cancellation must not
@@ -1548,8 +1506,8 @@ $chipDaemon.Add_Click({
 $chipNet.Add_Click({
     if($offlineSmoke -or $form.IsDisposed){return}
     $message=switch($script:networkLabel){
-        '公网可达' {'当前公网探测可达，并不单独证明校园网认证成功。'}
-        '门户可达，公网不可达' {'门户可达但公网未确认连通，建议先核对账号、设备配额与校区设置。'}
+        '公网探测可达' {'当前公网探测可达，并不单独证明校园网认证成功。'}
+        '门户可达，公网待确认' {'门户可达但公网未确认连通，建议先核对账号、设备配额与校区设置。'}
         '未检测到连通' {'未检测到门户或公网连通，先检查网络连接。'}
         default {'目前状态待确认，请点击刷新状态。'}
     }
@@ -1690,6 +1648,9 @@ if ($offlineSmoke) {
         Assert-Smoke ($script:isWideLayout -and $hero.Visible -and $statusCard.Visible -and -not $configCard.Visible -and -not $toolsCard.Visible) 'Overview hierarchy'
         Assert-Smoke ($hero.Bottom -lt $statusCard.Top -and $navBar.Bottom -lt $themeButton.Top -and $viewport.Left -ge $header.Right) 'Wide layout overlap'
         Assert-Smoke ($btnRefresh.Enabled -and $heroAction.Enabled -and $null -eq $form.AcceptButton) 'Overview default action'
+        $chipPoint=[System.Drawing.Point]::new(($chipNet.Left+[int]($chipNet.Width/2)),($chipNet.Top+10))
+        Assert-Smoke ($null -eq $chipPanel.Region -or $chipPanel.Region.IsVisible($chipPoint)) 'Network card clipped by previous panel region'
+        Assert-Smoke ($chipPanel.GetChildAtPoint($chipPoint) -eq $chipNet -and $chipNet.TextFits -and $chipDaemon.TextFits -and $btnRefresh.TextFits) 'Wide status card is not visible/readable'
         Save-UiRender 'client-wide.png'
         $heroAction.PerformClick()
         Assert-Smoke ($script:airPage -eq 'Setup' -and $configCard.Visible -and $null -eq $form.AcceptButton) 'Setup route'
@@ -1699,7 +1660,7 @@ if ($offlineSmoke) {
         $script:passwordToggle.PerformClick()
         Assert-Smoke (-not $tbPwd.UseSystemPasswordChar) 'Reveal button'
         $script:passwordToggle.PerformClick()
-        Assert-Smoke $tbPwd.UseSystemPasswordChar 'Password mask'
+        Assert-Smoke ($tbPwd.UseSystemPasswordChar -and $script:passwordToggle.TextFits) 'Password mask or visibility label clipped'
         $cbCampus.SelectedIndex=0;Fit-Window
         Save-UiRender 'client-settings.png'
         $script:nav['Tools'].PerformClick()
@@ -1716,7 +1677,7 @@ if ($offlineSmoke) {
         Assert-Smoke ($navBar.Bottom -le $header.ClientSize.Height -and $viewport.Top -ge $header.Bottom) 'Navigation clipped or covered by viewport'
         $navCenter=$form.PointToClient($navBar.PointToScreen([System.Drawing.Point]::new(12,10)))
         Assert-Smoke ($form.GetChildAtPoint($navCenter) -eq $header) 'Viewport occluded compact navigation'
-        Assert-Smoke ($viewport.NeedsScroll) 'Scroll unreachable'
+        Assert-Smoke ($viewport.NeedsScroll -and $themeButton.TextFits) 'Scroll or compact theme label unavailable'
         $viewport.MoveBy((S 80));Assert-Smoke ($viewport.ScrollOffset -gt 0 -and $canvas.Top -lt 0) 'Vertical scroll does not move content'
         $viewport.ScrollToTop()
         [System.Windows.Forms.Application]::DoEvents()
@@ -1735,11 +1696,13 @@ if ($offlineSmoke) {
         Save-UiRender 'client-contrast.png'
         $script:forceContrast=$false;Apply-AirTheme
         Start-Progress
+        $fixture=Invoke-CampusPassiveWork 'fixture'
+        Assert-Smoke $fixture.Done 'Background passive-work runspace failed'
         $form.Close()
         Assert-Smoke (-not $form.IsDisposed) 'Busy form allowed closing'
         Stop-Progress
         Set-OperationFeedback ''
-        @{CaptureModes=$captureModes;GuiVisible=$true;WideLayout=$true;CompactLayout=$true;Overview=$true;Settings=$true;Diagnostics=$true;ThemeSwitch=$true;SystemContrastPalette=$true;HighContrastRendered=$true;KeyboardFocusReveal=$true;BusyCloseGuarded=$true;BrandLoaded=$true;CustomPortal=$true;PasswordToggle=$true;LocalDiagnostics=$true;NetworkAccess=$false;TaskRegistration=$false} |
+        @{CaptureModes=$captureModes;GuiVisible=$true;WideLayout=$true;CompactLayout=$true;Overview=$true;Settings=$true;Diagnostics=$true;ThemeSwitch=$true;SystemContrastPalette=$true;HighContrastRendered=$true;KeyboardFocusReveal=$true;BusyCloseGuarded=$true;BackgroundWorker=$true;BrandLoaded=$true;AllStatusLabelsFit=$true;CustomPortal=$true;PasswordToggle=$true;LocalDiagnostics=$true;NetworkAccess=$false;TaskRegistration=$false} |
             ConvertTo-Json | Set-Content -LiteralPath (Join-Path $OfflineSmokeOutput 'ui-smoke.json') -Encoding UTF8
 
         $form.Close()

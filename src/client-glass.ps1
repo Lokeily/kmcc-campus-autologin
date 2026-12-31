@@ -100,6 +100,20 @@ public sealed class CampusActionButton : Button {
     public bool Selected = false;
     public Color DisabledInk = Color.Gray;
     bool hover=false,pressed=false;
+    const TextFormatFlags BasicText=TextFormatFlags.VerticalCenter|TextFormatFlags.SingleLine|TextFormatFlags.EndEllipsis|TextFormatFlags.NoPadding|TextFormatFlags.NoPrefix;
+    int TextWidth(){return TextRenderer.MeasureText(Text,Font,new Size(10000,1000),TextFormatFlags.SingleLine|TextFormatFlags.NoPadding|TextFormatFlags.NoPrefix).Width;}
+    Rectangle TextRect(out int icon,out int x){
+        float scale=Math.Max(1,Font.SizeInPoints/11f);
+        icon=(int)(18*scale);x=0;
+        var tr=new Rectangle(6,0,Math.Max(1,Width-12),Height);
+        if(!String.IsNullOrEmpty(Glyph)){
+            x=Leading?11:(Width-TextWidth()-icon-7)/2;
+            x=Math.Max(7,x);
+            tr=new Rectangle(x+icon+7,0,Math.Max(1,Width-x-icon-11),Height);
+        }
+        return tr;
+    }
+    public bool TextFits {get {int icon,x;return TextWidth()<=TextRect(out icon,out x).Width;}}
     public CampusActionButton(){
         SetStyle(ControlStyles.UserPaint|ControlStyles.AllPaintingInWmPaint|ControlStyles.OptimizedDoubleBuffer|ControlStyles.ResizeRedraw,true);
     }
@@ -127,14 +141,10 @@ public sealed class CampusActionButton : Button {
             if(Selected){using(var p=new Pen(CampusPaint.Mix(surface,ForeColor,.18f),1))g.DrawPath(p,path);}
             if(Focused&&ShowFocusCues){using(var p=new Pen(ForeColor,1.7f))g.DrawPath(p,path);}
         }
-        Color ink=Enabled?ForeColor:DisabledInk;int icon=(int)(18*scale);
-        Rectangle tr=new Rectangle(8,0,r.Width-16,r.Height);
-        if(!String.IsNullOrEmpty(Glyph)){
-            int x=Leading?11:(r.Width-TextRenderer.MeasureText(Text,Font).Width-icon-7)/2;
-            x=Math.Max(7,x);CampusPaint.Glyph(g,Glyph,ink,x,(r.Height-icon)/2f,icon);
-            tr=new Rectangle(x+icon+8,0,Math.Max(1,r.Width-x-icon-12),r.Height);
-        }
-        TextRenderer.DrawText(g,Text,Font,tr,ink,TextFormatFlags.VerticalCenter|TextFormatFlags.SingleLine|TextFormatFlags.EndEllipsis|(Leading||!String.IsNullOrEmpty(Glyph)?TextFormatFlags.Left:TextFormatFlags.HorizontalCenter));
+        Color ink=Enabled?ForeColor:DisabledInk;int icon,x;
+        var tr=TextRect(out icon,out x);
+        if(!String.IsNullOrEmpty(Glyph))CampusPaint.Glyph(g,Glyph,ink,x,(r.Height-icon)/2f,icon);
+        TextRenderer.DrawText(g,Text,Font,tr,ink,BasicText|(Leading||!String.IsNullOrEmpty(Glyph)?TextFormatFlags.Left:TextFormatFlags.HorizontalCenter));
     }
 }
 public sealed class CampusSignalSurface : Panel {

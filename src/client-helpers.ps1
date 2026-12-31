@@ -62,7 +62,7 @@ function Get-CampusLocalMetrics([string]$InstallDir, [datetime]$Now = (Get-Date)
 
 function Get-CampusDiagnosticText([string]$InstallDir, [string]$Version, [string]$NetworkLabel = '尚未检测', [datetime]$Now = (Get-Date)) {
     $m = Get-CampusLocalMetrics $InstallDir $Now
-    $safeNetwork = if ($NetworkLabel -in @('公网可达','门户可达，公网不可达','未检测到连通','状态未知','尚未检测','离线预览')) { $NetworkLabel } else { '状态未知' }
+    $safeNetwork = if ($NetworkLabel -in @('公网探测可达','公网可达','门户可达，公网待确认','门户可达，公网不可达','未检测到连通','状态未知','尚未检测','离线预览')) { $NetworkLabel } else { '状态未知' }
     $summary = @(
         'KMCC 客户端诊断摘要（本地生成，未上传）',
         "软件版本：$Version",
@@ -122,7 +122,7 @@ function Invoke-CampusBackgroundProbe([string]$InstallDir) {
             }
         } catch { }
     }
-    $label = if ($net) { '公网可达' } elseif ($portal -eq $true) { '门户可达，公网不可达' } elseif ($portal -eq $false) { '未检测到连通' } else { '状态未知' }
+    $label = if ($net) { '公网探测可达' } elseif ($portal -eq $true) { '门户可达，公网待确认' } elseif ($portal -eq $false) { '未检测到连通' } else { '状态未知' }
     return [pscustomobject]@{ Net=$net; Portal=$portal; Label=$label; CheckedAt=(Get-Date -Format 'HH:mm:ss') }
 }
 
@@ -157,4 +157,65 @@ function Complete-CampusClientSetup([string]$InstallDir, $Config, [bool]$Deploym
         $cleared=-not (Test-Path -LiteralPath $pause -ErrorAction Stop)
     } catch { $cleared=$false }
     return [pscustomobject]@{ Committed=$true; PauseCleared=$cleared }
+}
+
+# Read-only preparation routines used on a separate UI worker. No credentials are passed.
+function Detect-AuthParams([string]$portal) {
+    $res = [pscustomobject]@{ Mode = 'md5'; Pid = '2'; Calg = '12345678'; Ok = $false }
+    try {
+        $wc = New-Object CampusTimedWebClient
+        $wc.Proxy = $null
+        $wc.Headers.Add('User-Agent', 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)')
+        $bytes = $wc.DownloadData($portal)
+        $text = $null
+        try { $text = (New-Object System.Text.UTF8Encoding -ArgumentList $false,$true).GetString($bytes) }
+        catch { $text = [System.Text.Encoding]::GetEncoding('GB18030').GetString($bytes) }
+        $all = $text
+        $refs = [regex]::Matches($text, 'src\s*=\s*["'']([^"'']+\.js)["'']') |
+                ForEach-Object { $_.Groups[1].Value } | Select-Object -Unique -First 8
+        foreach ($js in $refs) {
+            try {
+                $base = New-Object Uri -ArgumentList $portal
+                $ju = (New-Object Uri -ArgumentList $base,$js).AbsoluteUri
+                $jb = $wc.DownloadData($ju)
+                $jt = $null
+                try { $jt = (New-Object System.Text.UTF8Encoding -ArgumentList $false,$true).GetString($jb) }
+                catch { $jt = [System.Text.Encoding]::GetEncoding('GB18030').GetString($jb) }
+                $all += "`n" + $jt
+            } catch { }
+        }
+        $isMd5 = ($all -match '(?i)md5|xproc')
+        $pv = $null; $cv = $null
+        if ($all -match '\bpid\s*=\s*["'']?([0-9A-Za-z]{1,10})["'']?') { $pv = $Matches[1] }
+        if ($all -match '\bcalg\s*=\s*["'']?([0-9A-Za-z]{1,16})["'']?') { $cv = $Matches[1] }
+        $res.Mode = if ($isMd5) { 'md5' } else { 'plain' }
+        if ($pv) { $res.Pid = $pv }
+        if ($cv) { $res.Calg = $cv }
+        $res.Ok = $true
+    } catch { } finally { if($wc){$wc.Dispose()} }
+    return $res
+}
+
+# 探测目标自动优选: 实测各候选 DNS 的 TCP:53 延迟, 选最快且 3/3 成功的两个
+# 换学校/换网络环境时自动适配, 不再写死固定目标
+function Select-BestProbeHosts {
+    $candidates = @('223.5.5.5', '114.114.114.114', '8.8.8.8', '119.29.29.29', '9.9.9.9')
+    $results = @()
+    foreach ($h in $candidates) {
+        $ok = 0; $sum = 0.0
+        for ($i = 0; $i -lt 3; $i++) {
+            try {
+                $sw = [System.Diagnostics.Stopwatch]::StartNew()
+                if(Test-CampusTcpStatus $h 53 700){$ok++;$sum+=$sw.Elapsed.TotalMilliseconds}
+                $sw.Stop()
+            } catch { }
+            Start-Sleep -Milliseconds 50
+        }
+        if ($ok -ge 3) { $results += [pscustomobject]@{ Host = $h; Avg = [int]($sum / 3) } }
+    }
+    $best = @($results | Sort-Object Avg | Select-Object -First 2)
+    if ($best.Count -ge 2) {
+        return @{ Hosts = @($best | ForEach-Object { $_.Host }); Detail = (($best | ForEach-Object { "$($_.Host)($($_.Avg)ms)" }) -join ', ') }
+    }
+    return @{ Hosts = @('223.5.5.5', '114.114.114.114'); Detail = '223.5.5.5, 114.114.114.114 (默认)' }
 }
