@@ -1014,7 +1014,7 @@ function Fit-Window {
     $canvas.SuspendLayout();$configCard.SuspendLayout();$statusCard.SuspendLayout();$toolsCard.SuspendLayout()
     try{
         $wide=$form.ClientSize.Width -ge (S 800);$script:isWideLayout=$wide
-        $rail=if($wide){S 214}else{S 73}
+        $rail=if($wide){S 214}else{S 86}
         $headH=0
         $fullW=$form.ClientSize.Width
         $fullH=$form.ClientSize.Height
@@ -1055,7 +1055,7 @@ function Fit-Window {
             # Compact Windows keeps the exact same left navigation order. Only its
             # presentation switches to vertical icon + text; no top or bottom rail.
             $brand.Visible=$false;$subtitle.Visible=$false
-            $brandMark.SetBounds((S 15),(S 18),(S 43),(S 43))
+            $brandMark.SetBounds(([int](($rail-(S 43))/2)),(S 18),(S 43),(S 43))
             $navSection.Visible=$false;$railFooter.Visible=$false;$railNote.Visible=$false
             $navBar.Compact=$false;$navBar.SetBounds((S 5),(S 82),($rail-(S 10)),(S 190))
             $i=0;foreach($k in 'Overview','Setup','Tools'){
@@ -2004,7 +2004,8 @@ public sealed class CampusDesktopRecorder : IDisposable {
         Assert-Smoke ($navBar.Bottom -le $header.ClientSize.Height -and $viewport.Left -ge $header.Right) 'Navigation clipped or covered by viewport'
         $navCenter=$form.PointToClient($navBar.PointToScreen([System.Drawing.Point]::new(12,10)))
         Assert-Smoke ($form.GetChildAtPoint($navCenter) -eq $header) 'Viewport occluded compact navigation'
-        Assert-Smoke ($viewport.NeedsScroll -and $themeButton.TextFits -and $script:nav['Overview'].TextFits -and $script:nav['Setup'].TextFits -and $script:nav['Tools'].TextFits) 'Compact navigation or theme label unavailable'
+        Save-UiRender 'client-compact.png'
+        Assert-Smoke ($viewport.NeedsScroll -and $themeButton.TextFits -and $script:nav['Overview'].TextFits -and $script:nav['Setup'].TextFits -and $script:nav['Tools'].TextFits) ('Compact navigation unavailable: scroll='+$viewport.NeedsScroll+' theme='+$themeButton.TextFits+' overview='+$script:nav['Overview'].TextFits+' setup='+$script:nav['Setup'].TextFits+' tools='+$script:nav['Tools'].TextFits+' rail='+$header.Width)
         [void]$script:nav['Overview'].Focus()
         $viewport.MoveBy((S 80));Assert-Smoke ($viewport.ScrollOffset -gt 0 -and $canvas.Top -lt 0) 'Vertical scroll does not move content'
         $scroll=$viewport.ScrollOffset;Fit-Window
