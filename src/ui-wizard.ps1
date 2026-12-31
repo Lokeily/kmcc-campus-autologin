@@ -4,7 +4,7 @@
   支持昆明城市学院多校区; 同 Dr.COM 服务商其他学校可切换校区或自动探测。
   支持高 DPI 清晰显示; 只需填账号密码, 其余自动检测。
 #>
-param([string]$InstallDir = (Join-Path $env:LOCALAPPDATA 'CampusAutoLogin'), [string]$OfflineSmokeOutput = '')
+param([string]$InstallDir = (Join-Path $env:LOCALAPPDATA 'CampusAutoLogin'), [string]$OfflineSmokeOutput = '',[double]$OfflineDpiScale=0)
 $offlineSmoke = -not [string]::IsNullOrWhiteSpace($OfflineSmokeOutput)
 
 $ErrorActionPreference = 'Stop'
@@ -46,6 +46,7 @@ try {
     $graphics=[System.Drawing.Graphics]::FromHwnd([IntPtr]::Zero)
     try{$script:DPI=[Math]::Max(1.0,[Math]::Min(3.0,$graphics.DpiX/96.0))}finally{$graphics.Dispose()}
 } catch { }
+if($offlineSmoke -and $env:GITHUB_ACTIONS -eq 'true' -and $OfflineDpiScale -ge 1 -and $OfflineDpiScale -le 2){$script:DPI=$OfflineDpiScale}
 try { Add-Content $bootLog '2-dpi-ok' } catch { }
 function S([double]$v) { return [int][Math]::Round($v * $script:DPI) }
 function FS([double]$v) { return [single]($v * 1.42 * $script:DPI) }
@@ -299,7 +300,7 @@ $canvas.Controls.Add($configCard); $canvas.Controls.Add($statusCard)
 $configTitle=New-UiLabel '账户与自动连接' 15 $true
 $configSub=New-UiLabel '01  /  选择校区，填写自己的上网账号。' 10 $false $C_DIM
 $configCard.Controls.Add($configTitle); $configCard.Controls.Add($configSub)
-$script:fieldLabels=@{}
+$script:fieldLabels=@{};$script:fieldHints=@{}
 function New-Field([string]$caption, [int]$y, [string]$value, [bool]$isPwd, [bool]$showEye=$false) {
     $lbl=New-UiLabel $caption 10 $true $C_TEXT
     $lbl.SetBounds((S 20),$y,(S 300),(S 26)); $configCard.Controls.Add($lbl)
@@ -317,8 +318,13 @@ function New-Field([string]$caption, [int]$y, [string]$value, [bool]$isPwd, [boo
     $tb.BackColor=$wrap.BackColor;$tb.ForeColor=$C_TEXT
     $tb.UseSystemPasswordChar=$isPwd
     $wrap.Controls.Add($tb); $tb.Tag=$wrap
-    $tb.Add_Enter({$this.Parent.Invalidate()})
-    $tb.Add_Leave({$this.Parent.Invalidate()})
+    $hint=New-UiLabel $(if($isPwd){'输入校园网密码'}else{'输入校园网账号'}) 11 $false $C_DIM
+    $hint.AutoEllipsis=$true;$hint.BackColor=$wrap.BackColor;$hint.TabStop=$false;$hint.AccessibleRole='StaticText'
+    $hint.Tag=$tb;$hint.Add_Click({[void]$this.Tag.Focus()})
+    $wrap.Controls.Add($hint);$hint.BringToFront();$script:fieldHints[$caption]=$hint
+    $tb.Add_Enter({$this.Parent.Invalidate();Update-AirHints})
+    $tb.Add_Leave({$this.Parent.Invalidate();Update-AirHints})
+    $tb.Add_TextChanged({Update-AirHints})
     if ($showEye) {
         $eye=New-UiButton '显示' $false
         $eye.SetBounds(($wrap.Width-(S 72)),(S 5),(S 64),(S 34))
@@ -336,8 +342,12 @@ function New-Field([string]$caption, [int]$y, [string]$value, [bool]$isPwd, [boo
 $tbUser=New-Field '上网账号' (S 164) $existing['Account'] $false $false
 $pwdEcho=Unprotect-Pwd ([string]$existing['Password'])
 $tbPwd=New-Field '上网密码' (S 244) $pwdEcho $true $true
-$tbUser.Add_HandleCreated({[CampusTextHint]::Apply($this,'输入校园网账号')})
-$tbPwd.Add_HandleCreated({[CampusTextHint]::Apply($this,'输入校园网密码')})
+function Update-AirHints {
+    foreach($h in @($script:fieldHints.Values)){
+        $t=$h.Tag;$h.Visible=([string]::IsNullOrEmpty($t.Text) -and -not $t.Focused)
+        if($script:airColors){$h.ForeColor=$script:airColors.Muted;$h.BackColor=$script:airColors.Tint}
+    }
+}
 $script:pwdUndecryptable=($existing.ContainsKey('Password') -and -not [string]::IsNullOrEmpty([string]$existing['Password']) -and [string]::IsNullOrEmpty($pwdEcho))
 
 # ---- 主按钮 ----
@@ -801,6 +811,8 @@ $brand.Text='校园网助手';$brand.Font=[System.Drawing.Font]::new($FF_UI,(FS 
 $subtitle.Text='KMCC  ·  CONNECT';$subtitle.Font=[System.Drawing.Font]::new('Segoe UI',(FS 7.5),[System.Drawing.FontStyle]::Bold,[System.Drawing.GraphicsUnit]::Pixel)
 $brandMark=New-Object CampusSignalSurface;$brandMark.Material='brand';$header.Controls.Add($brandMark)
 $navBar=New-Object CampusNavSurface;$header.Controls.Add($navBar)
+$navWideFont=[System.Drawing.Font]::new($FF_UI,(FS 10),[System.Drawing.FontStyle]::Bold,[System.Drawing.GraphicsUnit]::Pixel)
+$navCompactFont=[System.Drawing.Font]::new($FF_UI,(FS 8.6),[System.Drawing.FontStyle]::Bold,[System.Drawing.GraphicsUnit]::Pixel)
 $script:nav=@{};$script:navLabels=@{Overview='概览';Setup='连接设置';Tools='诊断'}
 foreach($d in @(@('Overview','概览'),@('Setup','连接设置'),@('Tools','诊断'))){
     $b=New-UiButton $d[1];$b.Tag=$d[0];$b.AccessibleName='导航：'+$d[1]
@@ -894,7 +906,7 @@ function Paint-AirNavigation {
     foreach($key in @('Overview','Setup','Tools')){
         $btn=$script:nav[$key];$chosen=$script:airPage -eq $key
         $btn.Selected=$chosen
-        $btn.Text=if($chosen -and $script:airTone -eq 'Contrast'){'✓ '+$script:navLabels[$key]}else{$script:navLabels[$key]}
+        $btn.Text=$script:navLabels[$key]
         if($chosen){Set-AirStyleButton $btn $p.Rail $p.Link;$btn.AccessibleDescription='当前页'}else{Set-AirStyleButton $btn $p.Rail $p.Muted;$btn.AccessibleDescription='切换到此页'}
     }
     $navBar.InvalidateSurface()
@@ -930,14 +942,14 @@ function Apply-AirTheme {
     foreach($shell in @($tbUser.Parent,$tbPwd.Parent)){
         $shell.Edge=$p.Line;$shell.FocusEdge=$p.Accent;$shell.Contrast=($script:airTone -eq 'Contrast');$shell.Invalidate()
     }
-    $cbCampus.Invalidate()
+    $cbCampus.Invalidate();Update-AirHints
     foreach($x in @($btnInstall,$heroAction)){Set-AirStyleButton $x $p.Accent $p.OnAccent}
     foreach($x in @($btnCopy,$btnExport,$btnHelp,$btnRefresh,$btnPause,$themeButton,$script:passwordToggle,$assistHelp)){Set-AirStyleButton $x $p.Tint $p.Link}
     Set-AirStyleButton $btnUninstall $p.Tint $p.Danger
     # Keep text, not colors alone, as the source of status. The chips use a neutral readable surface.
     $chipPanel.BackColor=$p.Card
     foreach($x in @($chipNet,$chipDaemon)){Paint-ConnectionChip $x}
-    $themeButton.Text=if($script:airTone -eq 'Contrast'){'高对比度'}else{'外观：'+@{System='系统';Light='浅色';Dark='深色'}[$script:appearance]}
+    $themeButton.Text=if($script:airTone -eq 'Contrast'){if($script:isWideLayout){'高对比度'}else{'高对比'}}elseif($script:isWideLayout){'外观：'+@{System='系统';Light='浅色';Dark='深色'}[$script:appearance]}else{@{System='系统';Light='浅色';Dark='深色'}[$script:appearance]}
     $themeButton.Enabled=$script:airTone -ne 'Contrast'
     $themeButton.AccessibleDescription=if($script:airTone -eq 'Contrast'){'当前使用 Windows 系统高对比度，外观设置暂停。'}else{'切换系统、浅色和深色。'}
     $rtb.BackColor=$p.Tint
@@ -962,14 +974,15 @@ function Switch-AirPage([string]$name,[string]$source='Nav'){
     if($script:airPage -eq 'Setup' -and $name -ne 'Setup'){
         $tbPwd.UseSystemPasswordChar=$true;$script:passwordToggle.Text='显示'
     }
+    $viewport.BeginSwap()
     $script:airPage=$name;$viewport.ScrollToTop();$form.AcceptButton=$null
     $script:routeLayout=$true
-    try{Paint-AirNavigation;Fit-Window}finally{$script:routeLayout=$false}
+    try{Paint-AirNavigation;Fit-Window}finally{$script:routeLayout=$false;$viewport.CompleteLayout()}
     if($form.Visible -and $source -eq 'Keyboard'){[void]$script:nav[$name].Focus()}
     elseif($form.Visible -and $source -eq 'Entry' -and $name -eq 'Setup'){[void]$cbCampus.Focus()}
     $motion=Test-AirMotion
     $navBar.SetSelection($script:nav[$name],$motion)
-    $viewport.BeginTransition((S 16),$motion)
+    $viewport.BeginTransition($motion)
 }
 function Clear-AirFieldError {
     if(-not $script:fieldError -or -not $script:fieldError.Text){return}
@@ -992,8 +1005,8 @@ function Fit-Window {
     $canvas.SuspendLayout();$configCard.SuspendLayout();$statusCard.SuspendLayout();$toolsCard.SuspendLayout()
     try{
         $wide=$form.ClientSize.Width -ge (S 800);$script:isWideLayout=$wide
-        $rail=if($wide){S 214}else{0}
-        $headH=if($wide){0}else{S 116}
+        $rail=if($wide){S 214}else{S 73}
+        $headH=0
         $fullW=$form.ClientSize.Width
         $fullH=$form.ClientSize.Height
         $bandH=0
@@ -1002,26 +1015,27 @@ function Fit-Window {
             $needed=[System.Windows.Forms.TextRenderer]::MeasureText($operationText.Text,$operationText.Font,[System.Drawing.Size]::new($measureWidth,200),[System.Windows.Forms.TextFormatFlags]::WordBreak).Height
             $bandH=[Math]::Min((S 96),[Math]::Max((S 42),$needed+(S 18)))
         }
-        $available=[Math]::Max((S 270),$fullW-$rail)
+        $available=[Math]::Max(1,$fullW-$rail)
         $width=[Math]::Max(1,$available-[System.Windows.Forms.SystemInformation]::VerticalScrollBarWidth-2)
-        $pad=if($wide){S 29}else{S 17}
+        $pad=if($wide){S 29}else{S 12}
         $cw=[Math]::Min((S 940),$width-2*$pad)
         $left=[int](($width-$cw)/2)
         $inset=if($wide){S 25}else{S 18}
         $inner=$cw-2*$inset
-        $header.Material=if($wide){'sidebar'}else{'paper'};$header.Invalidate()
+        $header.Material='sidebar';$header.Invalidate()
         $header.SetBounds(0,0,($(if($wide){$rail}else{$fullW})),($(if($wide){$fullH}else{$headH})))
         $viewport.SetBounds($rail,$headH,$available,([Math]::Max(1,$fullH-$headH-$bandH)))
         $operationBand.Visible=$bandH -gt 0
         $operationBand.SetBounds(($rail+$pad),($fullH-$bandH),([Math]::Max(1,$available-$pad*2)),([Math]::Max(1,$bandH)))
         $operationText.SetBounds((S 10),0,([Math]::Max(1,$operationBand.Width-(S 20))),$operationBand.Height)
         if($wide){
+            $brand.Visible=$true;$subtitle.Visible=$true
             $brandMark.SetBounds((S 23),(S 23),(S 43),(S 43))
             $brand.SetBounds((S 77),(S 24),(S 124),(S 28))
             $subtitle.SetBounds((S 77),(S 51),(S 112),(S 16))
             $navSection.Visible=$true;$navSection.SetBounds((S 25),(S 102),(S 162),(S 21))
             $navBar.Compact=$false;$navBar.SetBounds((S 13),(S 130),($rail-(S 26)),(S 160))
-            $i=0;foreach($k in 'Overview','Setup','Tools'){$b=$script:nav[$k];$b.Leading=$true;$b.Glyph=$k;$b.SetBounds(0,($i*(S 52)),$navBar.Width,(S 45));$i++}
+            $i=0;foreach($k in 'Overview','Setup','Tools'){$b=$script:nav[$k];$b.Leading=$true;$b.Stacked=$false;$b.Font=$navWideFont;$b.Glyph=$k;$b.SetBounds(0,($i*(S 52)),$navBar.Width,(S 45));$i++}
             $themeButton.SetBounds((S 16),([Math]::Max((S 307),$fullH-(S 92))),($rail-(S 32)),(S 39))
             $themeButton.Leading=$true;$themeButton.Glyph=if($script:airTone -eq 'Contrast'){''}else{'Moon'}
             $railFooter.Visible=$fullH -ge (S 425)
@@ -1029,14 +1043,22 @@ function Fit-Window {
             $railNote.Visible=$fullH -ge (S 530)
             $railNote.SetBounds((S 26),($fullH-(S 180)),($rail-(S 48)),(S 58))
         }else{
-            $brandMark.SetBounds((S 17),(S 13),(S 34),(S 34))
-            $brand.SetBounds((S 60),(S 11),(S 153),(S 28))
-            $subtitle.SetBounds((S 61),(S 39),(S 138),(S 16))
+            # Compact Windows keeps the exact same left navigation order. Only its
+            # presentation switches to vertical icon + text; no top or bottom rail.
+            $brand.Visible=$false;$subtitle.Visible=$false
+            $brandMark.SetBounds((S 15),(S 18),(S 43),(S 43))
             $navSection.Visible=$false;$railFooter.Visible=$false;$railNote.Visible=$false
-            $themeButton.SetBounds(($fullW-(S 118)),(S 15),(S 101),(S 35));$themeButton.Leading=$false;$themeButton.Glyph=''
-            $navBar.Compact=$true;$navBar.SetBounds((S 13),(S 63),($fullW-(S 26)),(S 45));$seg=[int](($navBar.Width-(S 8))/3)
-            $i=0;foreach($k in 'Overview','Setup','Tools'){$b=$script:nav[$k];$b.Leading=$false;$b.SetBounds(((S 4)+$seg*$i),(S 3),$seg,(S 39));$b.Glyph=if($script:airTone -eq 'Contrast'){''}else{$k};if(-not $b.TextFits){$b.Glyph=''};$i++}
+            $navBar.Compact=$false;$navBar.SetBounds((S 5),(S 82),($rail-(S 10)),(S 190))
+            $i=0;foreach($k in 'Overview','Setup','Tools'){
+                $b=$script:nav[$k];$b.Leading=$false;$b.Stacked=$true;$b.Font=$navCompactFont;$b.Glyph=$k
+                $b.SetBounds(0,($i*(S 63)),$navBar.Width,(S 57));$i++
+            }
+            $themeButton.SetBounds((S 5),([Math]::Max((S 281),$fullH-(S 63))),($rail-(S 10)),(S 54))
+            $themeButton.Leading=$false;$themeButton.Stacked=$true;$themeButton.Font=$navCompactFont;$themeButton.Glyph=if($script:airTone -eq 'Contrast'){''}else{'Moon'}
         }
+        if($wide){$themeButton.Stacked=$false;$themeButton.Font=$navWideFont}
+        $themeButton.Text=if($script:airTone -eq 'Contrast'){if($wide){'高对比度'}else{'高对比'}}elseif($wide){'外观：'+@{System='系统';Light='浅色';Dark='深色'}[$script:appearance]}else{@{System='系统';Light='浅色';Dark='深色'}[$script:appearance]}
+
         $isOverview=$script:airPage -eq 'Overview';$isSetup=$script:airPage -eq 'Setup';$isTools=$script:airPage -eq 'Tools'
         $hero.Visible=$isOverview;$statusCard.Visible=$isOverview;$configCard.Visible=$isSetup;$toolsCard.Visible=$isTools
         $assistCard.Visible=$isSetup
@@ -1046,18 +1068,18 @@ function Fit-Window {
         $pageSubtitle.Text=@{Overview='查看连接、守护与当天的联网记录。';Setup='配置自己的校园网账号；仅在本机保存。';Tools='查看本次操作，导出安全的诊断摘要。'}[$script:airPage]
         $pageKicker.SetBounds($left,(S 14),$cw,(S 20))
         $pageTitle.SetBounds($left,(S 35),$cw,(S 45))
-        $pageSubtitle.SetBounds($left,(S 81),$cw,(S 25))
-        $y=S 117
+        $pageSubtitle.SetBounds($left,(S 81),$cw,($(if($wide){S 25}else{S 35})))
+        $y=if($wide){S 117}else{S 123}
         if($isOverview){
             $hh=if($wide){S 207}else{S 201}
             $hero.Compact=(-not $wide -or $cw -lt (S 570));$hero.SetBounds($left,$y,$cw,$hh)
             $tw=if($hero.Compact){$cw-2*$inset}else{[int]($cw*.65)}
             $heroEyebrow.SetBounds($inset,(S 20),$tw,(S 22))
-            $heroTitle.SetBounds($inset,(S 50),$tw,(S 48))
+            $heroTitle.SetBounds($inset,(S 43),$tw,(S 55))
             $heroCopy.SetBounds($inset,(S 102),$tw,(S 36))
             $heroAction.SetBounds($inset,(S 150),(S 145),(S 37))
             $y=$y+$hh+(S 17)
-            $sh=if($wide){S 278}else{S 309}
+            $sh=if($wide){S 278}else{S 329}
             $statusCard.SetBounds($left,$y,$cw,$sh)
             $statusTitle.SetBounds($inset,(S 12),($inner-(S 114)),(S 34))
             $btnRefresh.SetBounds(($cw-$inset-(S 108)),(S 12),(S 108),(S 34))
@@ -1072,7 +1094,7 @@ function Fit-Window {
             foreach($l in @($metricDrops,$metricAvg)){$l.SetBounds((S 13),(S 29),($mw-(S 25)),(S 34))}
             if($wide){$btnPause.SetBounds(($cw-$inset-(S 126)),(S 182),(S 126),(S 41))}
             else{$btnPause.SetBounds($inset,(S 243),$inner,(S 35))}
-            $statusExplanation.SetBounds($inset,($(if($wide){S 241}else{S 282})),$inner,(S 24))
+            $statusExplanation.SetBounds($inset,($(if($wide){S 241}else{S 282})),$inner,($(if($wide){S 24}else{S 42})))
             $y+=$sh
         } elseif($isSetup){
             $scw=if($sideAssist){$cw-(S 216)}else{$cw}
@@ -1087,6 +1109,12 @@ function Fit-Window {
             $tbOther.Visible=$isOther;$lblOtherTip.Visible=$isOther
             $script:fieldLabels['上网账号'].SetBounds($inset,((S 126)+$extra),$inner,(S 23));$tbUser.Parent.SetBounds($inset,((S 153)+$extra),$inner,(S 45))
             $script:fieldLabels['上网密码'].SetBounds($inset,((S 202)+$extra),$inner,(S 23));$tbPwd.Parent.SetBounds($inset,((S 229)+$extra),$inner,(S 45))
+            foreach($key in @('上网账号','上网密码')){
+                $h=$script:fieldHints[$key];$t=$h.Tag
+                $hintW=if($key -eq '上网密码'){$t.Parent.Width-(S 88)}else{$t.Parent.Width-(S 26)}
+                $h.SetBounds((S 13),(S 7),([Math]::Max(1,$hintW)),(S 30));$h.BringToFront()
+            }
+            Update-AirHints
             $chkAlways.SetBounds($inset,((S 279)+$extra),$inner,(S 26));$lblAlwaysTip.SetBounds($inset,((S 306)+$extra),$inner,(S 35))
             $chkNotify.SetBounds($inset,((S 345)+$extra),$inner,(S 25));$notifyHint.SetBounds($inset,((S 372)+$extra),$inner,(S 25))
             $script:fieldError.Visible=($errExtra -gt 0);$script:fieldError.SetBounds($inset,((S 393)+$extra),$inner,(S 38))
@@ -1121,7 +1149,7 @@ function Fit-Window {
             $y+=$th
         }
         foreach($c in @($heroAction,$btnInstall,$btnRefresh,$btnCopy,$btnExport,$btnPause,$btnHelp,$btnUninstall,$chipDaemon,$chipNet,$metricA,$metricB,$tbUser.Parent,$tbPwd.Parent,$rtb)){Set-RoundRegion $c (S 12)}
-        $viewport.SetExtent($width,($y+$pad),(S 20))
+        $bottomPad=if($wide){S 22}else{$pad};$viewport.SetExtent($width,($y+$bottomPad),(S 20))
         if(-not $script:routeLayout){
             $navBar.SetSelection($script:nav[$script:airPage],$false)
             # Preserve scroll position and keyboard focus during adaptive relayout.
@@ -1706,6 +1734,8 @@ $form.Add_FormClosing({
     }
 })
 $form.Add_ClientSizeChanged({ if ($form.Visible) { Fit-Window } })
+$form.Add_LocationChanged({if($form.Visible){$viewport.FinishTransition();$navBar.FinishTransition()}})
+$form.Add_Deactivate({$viewport.FinishTransition();$navBar.FinishTransition()})
 Fit-Window
 $form.Add_Shown({ try{[void]$script:nav['Overview'].Focus()}catch{} })
 $form.Add_Activated({
@@ -1719,7 +1749,7 @@ $form.Show()
 [System.Windows.Forms.Application]::DoEvents()
 Fit-Window
 Update-Chips
-try { [CampusTextHint]::Apply($tbUser,'输入校园网账号');[CampusTextHint]::Apply($tbPwd,'输入校园网密码') } catch {}
+Update-AirHints
 try { Add-Content $bootLog ('5-shown visible=' + $form.Visible) } catch { }
 
 if ($offlineSmoke) {
@@ -1762,10 +1792,36 @@ if ($offlineSmoke) {
                 Start-Sleep -Milliseconds 12
             }
             [System.Windows.Forms.Application]::DoEvents()
-            Assert-Smoke ($viewport.TransitionOffset -eq 0 -and $canvas.Left -eq 0) 'Content animation did not settle'
+            Assert-Smoke ($viewport.TransitionAlpha -eq 0 -and -not $viewport.SwapCovered -and $canvas.Left -eq 0) 'Page veil did not settle'
             $indicator=$navBar.IndicatorBounds
             $expected=$script:nav[$script:airPage].Bounds;$expected.Inflate(-1,-1)
             Assert-Smoke ([Math]::Abs($indicator.X-$expected.X) -lt 1 -and [Math]::Abs($indicator.Y-$expected.Y) -lt 1 -and [Math]::Abs($indicator.Width-$expected.Width) -lt 1 -and [Math]::Abs($indicator.Height-$expected.Height) -lt 1) 'Pill did not reach the selected page'
+        }
+        function Assert-VisibleRoute($panel,$titleControl) {
+            Assert-Smoke ($viewport.Left -ge $header.Right -and $viewport.Width -gt $header.Width -and $navBar.Right -le $header.ClientSize.Width) 'Sidebar consumed or covered content'
+            Assert-Smoke ($panel.Visible -and $panel.Width -gt 0 -and $panel.Height -gt 0) 'Route panel absent'
+            $viewport.ScrollToTop()
+            $pt=$viewport.PointToClient($panel.PointToScreen([System.Drawing.Point]::new(10,10)))
+            Assert-Smoke ($viewport.ClientRectangle.Contains($pt)) 'Route panel starts outside real viewport'
+            $fp=$form.PointToClient($panel.PointToScreen([System.Drawing.Point]::new(10,10)))
+            Assert-Smoke ($form.GetChildAtPoint($fp) -eq $viewport -and $canvas.GetChildAtPoint([System.Drawing.Point]::new(($panel.Left+10),($panel.Top+10))) -eq $panel) 'Route occluded or overlapped by other page'
+            $tp=$viewport.PointToClient($titleControl.PointToScreen([System.Drawing.Point]::new(3,3)))
+            Assert-Smoke ($titleControl.Visible -and $viewport.ClientRectangle.Contains($tp)) 'Route title not visibly inside viewport'
+        }
+        if($OfflineDpiScale -gt 0){
+            $script:forceMotion=$false;$script:appearance='Dark';Apply-AirTheme
+            $form.Location=[System.Drawing.Point]::new(($wa.Left+7),($wa.Top+4))
+            $form.ClientSize=[System.Drawing.Size]::new(([Math]::Min((S 920),$wa.Width-40)),([Math]::Min((S 640),$wa.Height-54)))
+            Fit-Window;Wait-AirSettled
+            Assert-Smoke ($script:DPI -eq $OfflineDpiScale -and -not $viewport.HorizontalScroll.Visible) 'Simulated scale not applied or horizontal overflow'
+            Assert-VisibleRoute $hero $heroTitle;Save-UiRender 'scale-overview.png'
+            Switch-AirPage 'Setup' 'Keyboard';Wait-AirSettled;Assert-VisibleRoute $configCard $configTitle;Save-UiRender 'scale-settings.png'
+            [void]$tbPwd.Focus();[System.Windows.Forms.Application]::DoEvents()
+            $focusPt=$viewport.PointToClient($tbPwd.PointToScreen([System.Drawing.Point]::Empty))
+            Assert-Smoke ($tbPwd.Focused -and $focusPt.Y -ge 0 -and ($focusPt.Y+$tbPwd.Height) -le $viewport.Height) 'Scaled password focus hidden'
+            Switch-AirPage 'Tools' 'Keyboard';Wait-AirSettled;Assert-VisibleRoute $toolsCard $toolsTitle;Save-UiRender 'scale-tools.png'
+            @{AppliedScale=$script:DPI;SimulatedScale=$true;ActualWindowsGui=$true;VisibleRoutes=3;PasswordFocusVisible=$true;NoHorizontalScroll=$true;CaptureModes=$captureModes}|ConvertTo-Json|Set-Content -LiteralPath (Join-Path $OfflineSmokeOutput 'scale-smoke.json') -Encoding UTF8
+            $form.Close();exit 0
         }
         # CI-only actual frame recorder. It reads the real foreground client rectangle
         # on a separate thread so PNG encoding/CopyFromScreen cannot stall the UI timer.
@@ -1801,7 +1857,7 @@ public sealed class CampusDesktopRecorder : IDisposable {
                 Bitmap b=null;
                 try{
                     long at=watch.ElapsedMilliseconds;b=new Bitmap(area.Width,area.Height,PixelFormat.Format32bppArgb);
-                    using(var g=Graphics.FromImage(b))g.CopyFromScreen(area.Location,Point.Empty,area.Size,CopyPixelOperation.SourceCopy);
+                    using(var g=Graphics.FromImage(b))g.CopyFromScreen(area.Location,Point.Empty,area.Size,CopyPixelOperation.SourceCopy|CopyPixelOperation.CaptureBlt);
                     var c=b.GetPixel(sample.X,sample.Y);
                     if(Math.Abs(c.R-background.R)+Math.Abs(c.G-background.G)+Math.Abs(c.B-background.B)<16){
                         lock(frames)frames.Add(new CampusCapturedFrame{Image=b,ElapsedMs=at});b=null;first.Set();
@@ -1824,13 +1880,14 @@ public sealed class CampusDesktopRecorder : IDisposable {
 '@ -ErrorAction Stop
         $motionTrail=New-Object 'System.Collections.Generic.List[object]'
         function Note-AirMotion {
-            $motionTrail.Add([pscustomobject]@{ElapsedMs=$recorder.ElapsedMs;ContentOffset=$viewport.TransitionOffset;PillX=$navBar.IndicatorBounds.X;PillY=$navBar.IndicatorBounds.Y;Active=($viewport.TransitionActive -or $navBar.TransitionActive)})
+            $motionTrail.Add([pscustomobject]@{ElapsedMs=$recorder.ElapsedMs;VeilAlpha=$viewport.TransitionAlpha;PillX=$navBar.IndicatorBounds.X;PillY=$navBar.IndicatorBounds.Y;Active=($viewport.TransitionActive -or $navBar.TransitionActive)})
         }
         Assert-Smoke $form.Visible 'Actual WinForms form did not show'
         $script:forceMotion=$true
         $script:appearance='Light';Apply-AirTheme
         $form.Location=[System.Drawing.Point]::new(($wa.Left+7),($wa.Top+4));$form.ClientSize=[System.Drawing.Size]::new(([Math]::Min((S 1120),$wa.Width-40)),([Math]::Min((S 710),$wa.Height-54)))
         Switch-AirPage 'Overview';Wait-AirSettled
+        Assert-VisibleRoute $hero $heroTitle
         Assert-Smoke ($script:isWideLayout -and $hero.Visible -and $statusCard.Visible -and -not $configCard.Visible -and -not $toolsCard.Visible) 'Overview hierarchy'
         Assert-Smoke ($hero.Bottom -lt $statusCard.Top -and $navBar.Bottom -lt $themeButton.Top -and $viewport.Left -ge $header.Right) 'Wide layout overlap'
         Assert-Smoke ($btnRefresh.Enabled -and $heroAction.Enabled -and $null -eq $form.AcceptButton) 'Overview default action'
@@ -1852,7 +1909,7 @@ public sealed class CampusDesktopRecorder : IDisposable {
             Note-AirMotion
             $heroAction.PerformClick()
             Assert-Smoke ($script:airPage -eq 'Setup' -and $configCard.Visible -and $null -eq $form.AcceptButton) 'Setup route'
-            Assert-Smoke ($navBar.TransitionStarts -gt $beforePill -and $viewport.TransitionStarts -gt $beforePage -and $navBar.TransitionActive -and $viewport.TransitionActive -and $viewport.TransitionOffset -gt 0) 'Native page and capsule did not start moving'
+            Assert-Smoke ($navBar.TransitionStarts -gt $beforePill -and $viewport.TransitionStarts -gt $beforePage -and $navBar.TransitionActive -and $viewport.TransitionActive -and $viewport.TransitionAlpha -gt 0) 'Native page veil and capsule did not start'
             $limit=(Get-Date).AddSeconds(2)
             while($navBar.TransitionActive -or $viewport.TransitionActive){
                 Note-AirMotion
@@ -1869,10 +1926,11 @@ public sealed class CampusDesktopRecorder : IDisposable {
             $motionEvidence=@{Frames=$frames;Trail=$motionTrail.ToArray();DurationMs=$recorder.ElapsedMs;LiveDesktopSequence=$true;Started=$true;Settled=$true}
             $motionEvidence|ConvertTo-Json -Depth 5|Set-Content -LiteralPath (Join-Path $OfflineSmokeOutput 'motion-evidence.json') -Encoding UTF8
             Write-Output ('Real motion desktop frames='+$frames.Count+'; measured layout trail='+$motionTrail.Count)
-            $offsets=@($motionTrail|Where-Object {$_.ContentOffset -gt 0}|ForEach-Object {$_.ContentOffset}|Select-Object -Unique)
+            $offsets=@($motionTrail|Where-Object {$_.VeilAlpha -gt 0}|ForEach-Object {$_.VeilAlpha}|Select-Object -Unique)
             $pills=@($motionTrail|ForEach-Object {$_.PillY}|Select-Object -Unique)
-            Assert-Smoke ($frames.Count -ge 3 -and $offsets.Count -ge 2 -and $pills.Count -ge 3 -and $motionTrail[-1].ContentOffset -eq 0) 'Native motion must have intermediate positions, real frames and a settled endpoint'
+            Assert-Smoke ($frames.Count -ge 3 -and $offsets.Count -ge 2 -and $pills.Count -ge 3 -and $motionTrail[-1].VeilAlpha -eq 0) 'Native reveal/capsule must have intermediate values, real frames and a settled endpoint'
         }finally{$recorder.Dispose()}
+        Assert-VisibleRoute $configCard $configTitle
         Assert-Smoke ($tbUser.Parent.Bottom -lt $tbPwd.Parent.Top -and $btnInstall.Bottom -lt $configCard.Height -and $chkNotify.Visible -and $chkNotify.Enabled -and $notifyHint.Bottom -lt $btnInstall.Top) 'Setup fields or notification option clip'
         Assert-Smoke ($assistRows.Count -eq 3 -and $assistCard.Visible -and $assistHelp.Bottom -lt $assistCard.Height) 'Setup guidance clipped'
         $cbCampus.SelectedIndex=2;Fit-Window
@@ -1890,10 +1948,11 @@ public sealed class CampusDesktopRecorder : IDisposable {
         Wait-AirSettled
         Assert-Smoke ($tbUser.Text -ceq 'offline-draft' -and $tbPwd.Text -ceq 'offline-password' -and $tbPwd.UseSystemPasswordChar) 'Rapid navigation lost draft or exposed password'
         $tbUser.Clear();$tbPwd.Clear()
-        [void]$tbUser.Focus();Assert-Smoke ($tbUser.Focused -and $tbUser.Parent.ContainsFocus) 'Native focus not retained'
+        [void]$tbUser.Focus();Assert-Smoke ($tbUser.Focused -and $tbUser.Parent.ContainsFocus -and -not $script:fieldHints['上网账号'].Visible) 'Native focus or hint hiding failed'
         [void]$script:nav['Setup'].Focus();Save-UiRender 'client-settings.png'
 
         $script:nav['Tools'].PerformClick();Wait-AirSettled
+        Assert-VisibleRoute $toolsCard $toolsTitle
         Assert-Smoke ($toolsCard.Visible -and -not $statusCard.Visible -and $btnUninstall.Visible -and -not $btnUninstall.Enabled -and $null -eq $form.AcceptButton) 'Tools route'
         Assert-Smoke ($toolsDivider.Top -gt $rtb.Bottom -and $logCaption.Bottom -lt $rtb.Top) 'Diagnostics spacing'
         $summary=Get-DisplayedDiagnostic
@@ -1903,14 +1962,15 @@ public sealed class CampusDesktopRecorder : IDisposable {
         $themeButton.PerformClick();Wait-AirSettled
         Assert-Smoke ($script:appearance -eq 'Dark' -and $script:airTone -eq 'Dark') 'Theme switch or cancellation'
         Save-UiRender 'client-dark.png'
-        $script:nav['Setup'].PerformClick();Wait-AirSettled;Save-UiRender 'client-dark-settings.png'
+        $script:nav['Setup'].PerformClick();Wait-AirSettled;Assert-Smoke ($script:fieldHints['上网账号'].ForeColor -eq $script:airColors.Muted) 'Dark input hint contrast not applied';Save-UiRender 'client-dark-settings.png'
         $script:nav['Tools'].PerformClick();Wait-AirSettled;Save-UiRender 'client-dark-tools.png'
 
         # Resize while the real page timer is active: layout settles without rebuilding fields.
         $script:nav['Overview'].PerformClick()
         $form.ClientSize=[System.Drawing.Size]::new((S 485),(S 575));Fit-Window;Wait-AirSettled
-        Assert-Smoke (-not $script:isWideLayout -and $navBar.Top -gt $brand.Bottom -and $btnPause.Bottom -lt $statusCard.Height) 'Narrow hierarchy'
-        Assert-Smoke ($navBar.Bottom -le $header.ClientSize.Height -and $viewport.Top -ge $header.Bottom) 'Navigation clipped or covered by viewport'
+        Assert-VisibleRoute $hero $heroTitle
+        Assert-Smoke (-not $script:isWideLayout -and $navBar.Top -gt $brandMark.Bottom -and $navBar.Height -lt $header.Height -and $btnPause.Bottom -lt $statusCard.Height) 'Narrow left sidebar hierarchy'
+        Assert-Smoke ($navBar.Bottom -le $header.ClientSize.Height -and $viewport.Left -ge $header.Right) 'Navigation clipped or covered by viewport'
         $navCenter=$form.PointToClient($navBar.PointToScreen([System.Drawing.Point]::new(12,10)))
         Assert-Smoke ($form.GetChildAtPoint($navCenter) -eq $header) 'Viewport occluded compact navigation'
         Assert-Smoke ($viewport.NeedsScroll -and $themeButton.TextFits -and $script:nav['Overview'].TextFits -and $script:nav['Setup'].TextFits -and $script:nav['Tools'].TextFits) 'Compact navigation or theme label unavailable'
@@ -1921,7 +1981,7 @@ public sealed class CampusDesktopRecorder : IDisposable {
         $viewport.ScrollToTop()
         Assert-Smoke (-not $viewport.HorizontalScroll.Visible -and $canvas.Left -eq 0 -and $viewport.ScrollOffset -eq 0) 'Compact viewport must not scroll sideways'
         Save-UiRender 'client-compact.png'
-        $script:nav['Setup'].PerformClick();Wait-AirSettled;Save-UiRender 'client-compact-settings.png'
+        $script:nav['Setup'].PerformClick();Wait-AirSettled;Assert-VisibleRoute $configCard $configTitle;Save-UiRender 'client-compact-settings.png'
         $cbCampus.SelectedIndex=2;Fit-Window
         Assert-Smoke ($tbOther.Visible -and $cbCampus.Bottom -lt $tbOther.Top -and (-not $script:fieldError.Visible -or $script:fieldError.Bottom -le $btnInstall.Top)) 'Narrow setup clipping'
         # Force a harmless validation result and verify it can be cleared when editing.
@@ -1937,14 +1997,14 @@ public sealed class CampusDesktopRecorder : IDisposable {
         $beforePill=$navBar.TransitionStarts;$beforePage=$viewport.TransitionStarts
         Switch-AirPage 'Tools' 'Keyboard';Wait-AirSettled
         Assert-Smoke (-not $navBar.TransitionActive -and -not $viewport.TransitionActive -and $navBar.TransitionStarts -eq $beforePill -and $viewport.TransitionStarts -eq $beforePage) 'Reduced motion did not suppress page transition'
-        Save-UiRender 'client-compact-tools.png'
+        Assert-VisibleRoute $toolsCard $toolsTitle;Save-UiRender 'client-compact-tools.png'
         $contrast=Get-AirPalette 'Contrast'
         Assert-Smoke ($contrast.Text -eq [System.Drawing.SystemColors]::WindowText) 'System color fallback'
         Assert-Smoke ($script:brandLoaded -and $null -ne [CampusSignalSurface]::Brand -and $form.Icon.Width -gt 0) 'Brand assets not loaded'
         $script:forceContrast=$true;$script:forceMotion=$true;Apply-AirTheme;Fit-Window
         $beforePill=$navBar.TransitionStarts;$beforePage=$viewport.TransitionStarts
         Switch-AirPage 'Setup' 'Keyboard';Wait-AirSettled
-        Assert-Smoke ($script:airTone -eq 'Contrast' -and $btnInstall.Contrast -and $heroTitle.ForeColor -eq [System.Drawing.SystemColors]::WindowText -and $themeButton.Text -eq '高对比度' -and ($script:nav['Setup'].Text -like '✓*') -and $navBar.TransitionStarts -eq $beforePill -and $viewport.TransitionStarts -eq $beforePage) 'High contrast or reduced motion fallback inaccurate'
+        Assert-Smoke ($script:airTone -eq 'Contrast' -and $btnInstall.Contrast -and $heroTitle.ForeColor -eq [System.Drawing.SystemColors]::WindowText -and $themeButton.Text -like '高对比*' -and $script:nav['Setup'].Selected -and $navBar.TransitionStarts -eq $beforePill -and $viewport.TransitionStarts -eq $beforePage) 'High contrast or reduced motion fallback inaccurate'
         Save-UiRender 'client-contrast.png'
         $script:forceContrast=$false;Apply-AirTheme;Fit-Window
         Start-Progress
@@ -1954,7 +2014,7 @@ public sealed class CampusDesktopRecorder : IDisposable {
         Assert-Smoke (-not $form.IsDisposed) 'Busy form allowed closing'
         Stop-Progress
         Set-OperationFeedback ''
-        @{CaptureModes=$captureModes;GuiVisible=$true;WideLayout=$true;CompactLayout=$true;Overview=$true;Settings=$true;Diagnostics=$true;ThemeSwitch=$true;SystemContrastPalette=$true;HighContrastRendered=$true;KeyboardFocusReveal=$true;BusyCloseGuarded=$true;BackgroundWorker=$true;BrandLoaded=$true;AllStatusLabelsFit=$true;CustomPortal=$true;PasswordToggle=$true;LocalDiagnostics=$true;MotionStarted=$true;MotionSettled=$true;RapidNavigationDraftPreserved=$true;ReducedMotion=$true;ResizeAndThemeInterruptions=$true;MotionFrameCount=$frames.Count;NetworkAccess=$false;TaskRegistration=$false} |
+        @{CaptureModes=$captureModes;GuiVisible=$true;WideLayout=$true;CompactLayout=$true;Overview=$true;Settings=$true;Diagnostics=$true;ThemeSwitch=$true;SystemContrastPalette=$true;HighContrastRendered=$true;KeyboardFocusReveal=$true;BusyCloseGuarded=$true;BackgroundWorker=$true;BrandLoaded=$true;AllStatusLabelsFit=$true;CustomPortal=$true;PasswordToggle=$true;LocalDiagnostics=$true;VisibleRoutes=$true;LeftNavigationAllSizes=$true;MotionStarted=$true;MotionSettled=$true;RapidNavigationDraftPreserved=$true;ReducedMotion=$true;ResizeAndThemeInterruptions=$true;MotionFrameCount=$frames.Count;NetworkAccess=$false;TaskRegistration=$false} |
             ConvertTo-Json | Set-Content -LiteralPath (Join-Path $OfflineSmokeOutput 'ui-smoke.json') -Encoding UTF8
 
         $form.Close()

@@ -21,48 +21,95 @@ public static class CampusMotion {
 }
 // Both animations are event-driven and use one-shot UI-thread timers. Never rasterize
 // a password field or disable the real controls to animate. All positions settle exactly.
+// An owned, non-activating native color veil makes the layout swap atomic from
+// the user's perspective. It never captures, duplicates or rasterizes a field.
+// Top-level layered opacity is supported without relying on undocumented child
+// window theming; it is confined exactly to this form's content client rectangle.
+sealed class CampusPageVeil : Form {
+    public CampusPageVeil(){
+        FormBorderStyle=FormBorderStyle.None;ShowInTaskbar=false;StartPosition=FormStartPosition.Manual;
+        ControlBox=false;TabStop=false;Opacity=1;
+    }
+    protected override bool ShowWithoutActivation{get{return true;}}
+    protected override CreateParams CreateParams{
+        get{var p=base.CreateParams;p.ExStyle|=0x08000000|0x00000080|0x00000020;return p;}
+    }
+    protected override void WndProc(ref Message m){
+        if(m.Msg==0x0084){m.Result=new IntPtr(-1);return;}base.WndProc(ref m);
+    }
+}
 public sealed class CampusViewport : Panel {
+    [DllImport("user32.dll")]static extern bool RedrawWindow(IntPtr window,IntPtr rect,IntPtr region,uint flags);
+    [DllImport("dwmapi.dll")]static extern int DwmFlush();
     readonly VScrollBar rail=new VScrollBar();
     readonly Timer motion=new Timer();
     readonly System.Diagnostics.Stopwatch watch=new System.Diagnostics.Stopwatch();
-    Panel sheet;int contentHeight,initialOffset,shift;double motionMs,lastTick;bool disposing;
+    Panel sheet;CampusPageVeil veil;int contentHeight,alpha;double motionMs,lastTick;bool disposing,swapping;
     public bool NeedsScroll{get{return contentHeight>ClientSize.Height;}}
     public int ScrollOffset{get{return rail.Value;}}
-    public int TransitionOffset{get{return shift;}}
+    public int TransitionAlpha{get{return alpha;}}
     public bool TransitionActive{get{return motion.Enabled;}}
+    public bool SwapCovered{get{return veil!=null&&!veil.IsDisposed&&veil.Visible;}}
     public int TransitionStarts{get;private set;}
     public CampusViewport(){
         SetStyle(ControlStyles.OptimizedDoubleBuffer|ControlStyles.AllPaintingInWmPaint|ControlStyles.ResizeRedraw,true);
         AutoScroll=false;rail.Dock=DockStyle.Right;rail.TabStop=true;rail.AccessibleName="页面垂直滚动";rail.Visible=false;
-        Controls.Add(rail);rail.ValueChanged+=delegate{FinishTransition();Place();};
+        Controls.Add(rail);rail.ValueChanged+=delegate{if(!swapping)FinishTransition();Place();};
         motion.Interval=15;motion.Tick+=delegate{
             if(disposing||IsDisposed){motion.Stop();return;}
-            double now=watch.Elapsed.TotalMilliseconds;motionMs+=Math.Min(45,Math.Max(1,now-lastTick));lastTick=now;float t=(float)(motionMs/210.0);
+            double now=watch.Elapsed.TotalMilliseconds;motionMs+=Math.Min(45,Math.Max(1,now-lastTick));lastTick=now;
+            float t=(float)(motionMs/185.0);
             if(t>=1){FinishTransition();return;}
-            shift=(int)Math.Round(initialOffset*(1-CampusMotion.Ease(t)));Place();
+            alpha=(int)Math.Round(255*(1-CampusMotion.Ease(t)));
+            if(veil!=null&&!veil.IsDisposed)veil.Opacity=Math.Max(.01,alpha/255.0);
         };
     }
-    void Place(){if(sheet!=null&&!sheet.IsDisposed)sheet.Location=new Point(0,-rail.Value+shift);}
-    public void BeginTransition(int distance,bool enabled){
-        FinishTransition();if(!enabled||disposing||!Visible||sheet==null||distance<=0||rail.Value!=0)return;
-        TransitionStarts++;initialOffset=Math.Max(1,distance);shift=initialOffset;Place();motionMs=0;lastTick=0;watch.Restart();motion.Start();
+    static void PaintNow(Control c){
+        if(c!=null&&!c.IsDisposed&&c.IsHandleCreated)RedrawWindow(c.Handle,IntPtr.Zero,IntPtr.Zero,0x0001|0x0004|0x0080|0x0100);
     }
-    public void FinishTransition(){if(disposing)return;if(motion.Enabled)motion.Stop();watch.Stop();if(shift!=0){shift=0;Place();}}
+    static void FlushComposition(){try{DwmFlush();}catch{}}
+    void Place(){if(sheet!=null&&!sheet.IsDisposed)sheet.Location=new Point(0,-rail.Value);}
+    public void BeginSwap(){
+        FinishTransition();swapping=true;
+        var owner=FindForm();
+        if(Visible&&owner!=null&&owner.Visible){
+            try{
+                if(veil==null||veil.IsDisposed)veil=new CampusPageVeil();
+                veil.BackColor=BackColor;veil.Bounds=RectangleToScreen(ClientRectangle);veil.Opacity=1;
+                if(!veil.Visible)veil.Show(owner);
+                PaintNow(veil);FlushComposition();
+            }catch{if(veil!=null&&!veil.IsDisposed)veil.Hide();}
+        }
+        if(sheet!=null)sheet.Visible=false;
+    }
+    public void CompleteLayout(){
+        if(sheet!=null){Place();sheet.Visible=true;PaintNow(sheet);}
+        PaintNow(this);FlushComposition();swapping=false;
+    }
+    public void BeginTransition(bool enabled){
+        if(!enabled||disposing||!Visible||!SwapCovered){FinishTransition();return;}
+        TransitionStarts++;alpha=255;motionMs=0;lastTick=0;watch.Restart();motion.Start();
+    }
+    public void FinishTransition(){
+        if(disposing||swapping)return;if(motion.Enabled)motion.Stop();watch.Stop();alpha=0;
+        if(veil!=null&&!veil.IsDisposed&&veil.Visible){veil.Hide();PaintNow(this);}
+    }
     public void Bind(Panel panel){sheet=panel;Controls.Add(panel);rail.BringToFront();}
     public void SetExtent(int w,int h,int step){
         if(sheet==null)return;
-        FinishTransition();int page=Math.Max(1,ClientSize.Height);
+        if(!swapping)FinishTransition();int page=Math.Max(1,ClientSize.Height);
         contentHeight=Math.Max(1,h);int target=Math.Min(rail.Value,Math.Max(0,h-page));
         rail.Maximum=Math.Max(0,h-1);rail.LargeChange=page;rail.SmallChange=Math.Max(1,step);
         rail.Visible=NeedsScroll;rail.Value=target;sheet.SetBounds(0,-target,Math.Max(1,w),contentHeight);rail.BringToFront();
+        if(swapping&&SwapCovered)veil.Bounds=RectangleToScreen(ClientRectangle);
     }
-    public void ScrollToTop(){FinishTransition();rail.Value=0;Place();}
-    public void MoveBy(int amount){FinishTransition();rail.Value=Math.Max(0,Math.Min(Math.Max(0,contentHeight-ClientSize.Height),rail.Value+amount));}
+    public void ScrollToTop(){if(!swapping)FinishTransition();rail.Value=0;Place();}
+    public void MoveBy(int amount){if(!swapping)FinishTransition();rail.Value=Math.Max(0,Math.Min(Math.Max(0,contentHeight-ClientSize.Height),rail.Value+amount));}
     public void RevealFocus(Control c){
         if(!NeedsScroll||c==null||!c.Visible||sheet==null)return;
         Point pt=PointToClient(c.PointToScreen(Point.Empty));
         if(pt.Y>=0&&pt.Y+c.Height<=ClientSize.Height)return;
-        FinishTransition();pt=PointToClient(c.PointToScreen(Point.Empty));
+        if(!swapping)FinishTransition();pt=PointToClient(c.PointToScreen(Point.Empty));
         if(pt.Y<0)MoveBy(pt.Y-4);else if(pt.Y+c.Height>ClientSize.Height)MoveBy(pt.Y+c.Height-ClientSize.Height+4);
     }
     protected override void OnMouseWheel(MouseEventArgs e){base.OnMouseWheel(e);if(NeedsScroll&&e.Delta!=0)MoveBy(-Math.Sign(e.Delta)*rail.SmallChange*3);}
@@ -75,7 +122,10 @@ public sealed class CampusViewport : Panel {
             };
         if(c.TabStop)c.Enter+=delegate{RevealFocus(c);};
     }
-    protected override void Dispose(bool d){if(d&&!disposing){disposing=true;motion.Stop();motion.Dispose();watch.Stop();}base.Dispose(d);}
+    protected override void Dispose(bool d){
+        if(d&&!disposing){disposing=true;motion.Stop();motion.Dispose();watch.Stop();if(veil!=null&&!veil.IsDisposed)veil.Dispose();}
+        base.Dispose(d);
+    }
 }
 public sealed class CampusPageCanvas : Panel {
     public CampusPageCanvas(){SetStyle(ControlStyles.OptimizedDoubleBuffer|ControlStyles.AllPaintingInWmPaint|ControlStyles.ResizeRedraw,true);}
@@ -205,6 +255,7 @@ public static class CampusTextHint {
 public sealed class CampusActionButton : Button {
     public string Glyph = "";
     public bool Leading = false;
+    public bool Stacked = false;
     public bool Contrast = false;
     public bool Selected = false;
     public Color DisabledInk = Color.Gray;
@@ -215,6 +266,10 @@ public sealed class CampusActionButton : Button {
         float scale=Math.Max(1,Font.SizeInPoints/11f);
         icon=(int)(18*scale);x=0;
         var tr=new Rectangle(6,0,Math.Max(1,Width-12),Height);
+        if(Stacked&&!String.IsNullOrEmpty(Glyph)){
+            icon=Math.Max(14,(int)(19*scale));x=(Width-icon)/2;
+            return new Rectangle(2,icon+9,Math.Max(1,Width-4),Math.Max(1,Height-icon-12));
+        }
         if(!String.IsNullOrEmpty(Glyph)){
             x=Leading?15:(Width-TextWidth()-icon-7)/2;
             x=Math.Max(7,x);
@@ -234,8 +289,21 @@ public sealed class CampusActionButton : Button {
     protected override void OnLostFocus(EventArgs e){base.OnLostFocus(e);pressed=false;Invalidate();}
     protected override void OnEnabledChanged(EventArgs e){base.OnEnabledChanged(e);Invalidate();}
     protected override void OnPaint(PaintEventArgs e){
-        if(Contrast){base.OnPaint(e);return;}
+        if(Contrast&&!(Parent is CampusNavSurface)){base.OnPaint(e);return;}
         var g=e.Graphics;var r=ClientRectangle;
+        if(Contrast){
+            g.Clear(SystemColors.Control);g.SmoothingMode=SmoothingMode.AntiAlias;
+            Color ink=Selected?SystemColors.HighlightText:SystemColors.ControlText;
+            if(Selected){
+                using(var path=CampusPaint.Round(new RectangleF(1,1,Math.Max(2,Width-3),Math.Max(2,Height-3)),18))
+                using(var brush=new SolidBrush(SystemColors.Highlight))g.FillPath(brush,path);
+            }
+            if(Focused&&ShowFocusCues)ControlPaint.DrawFocusRectangle(g,new Rectangle(2,2,Math.Max(2,Width-4),Math.Max(2,Height-4)),ink,SystemColors.Control);
+            int gi,gx;var txt=TextRect(out gi,out gx);
+            if(!String.IsNullOrEmpty(Glyph))CampusPaint.Glyph(g,Glyph,ink,gx,Stacked?7:(r.Height-gi)/2f,gi);
+            TextRenderer.DrawText(g,Text,Font,txt,ink,BasicText|(Stacked||(!Leading&&String.IsNullOrEmpty(Glyph))?TextFormatFlags.HorizontalCenter:TextFormatFlags.Left));
+            return;
+        }
         if(r.Width<5 || r.Height<5)return;
         Color under=Parent!=null?Parent.BackColor:BackColor;
         var nav=Parent as CampusNavSurface;
@@ -255,8 +323,8 @@ public sealed class CampusActionButton : Button {
         }
         Color ink=Enabled?ForeColor:DisabledInk;int icon,x;
         var tr=TextRect(out icon,out x);
-        if(!String.IsNullOrEmpty(Glyph))CampusPaint.Glyph(g,Glyph,ink,x,(r.Height-icon)/2f,icon);
-        TextRenderer.DrawText(g,Text,Font,tr,ink,BasicText|(Leading||!String.IsNullOrEmpty(Glyph)?TextFormatFlags.Left:TextFormatFlags.HorizontalCenter));
+        if(!String.IsNullOrEmpty(Glyph))CampusPaint.Glyph(g,Glyph,ink,x,Stacked?7:(r.Height-icon)/2f,icon);
+        TextRenderer.DrawText(g,Text,Font,tr,ink,BasicText|(Stacked?TextFormatFlags.HorizontalCenter:(Leading||!String.IsNullOrEmpty(Glyph)?TextFormatFlags.Left:TextFormatFlags.HorizontalCenter)));
     }
 }
 public sealed class CampusSignalSurface : Panel {
