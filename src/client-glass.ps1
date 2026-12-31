@@ -40,12 +40,11 @@ sealed class CampusPageVeil : Form {
 }
 public sealed class CampusViewport : Panel {
     [DllImport("user32.dll")]static extern bool RedrawWindow(IntPtr window,IntPtr rect,IntPtr region,uint flags);
-    [DllImport("user32.dll",CharSet=CharSet.Unicode)]static extern IntPtr SendMessageW(IntPtr hwnd,uint msg,IntPtr wParam,IntPtr lParam);
     [DllImport("dwmapi.dll")]static extern int DwmFlush();
     readonly VScrollBar rail=new VScrollBar();
     readonly Timer motion=new Timer();
     readonly System.Diagnostics.Stopwatch watch=new System.Diagnostics.Stopwatch();
-    Panel sheet;CampusPageVeil veil;int contentHeight,alpha;double motionMs,lastTick;bool disposing,swapping,redrawHeld;
+    Panel sheet;CampusPageVeil veil;int contentHeight,alpha;double motionMs,lastTick;bool disposing,swapping;Control activeRoute;
     public bool NeedsScroll{get{return contentHeight>ClientSize.Height;}}
     public int ScrollOffset{get{return rail.Value;}}
     public int TransitionAlpha{get{return alpha;}}
@@ -70,38 +69,31 @@ public sealed class CampusViewport : Panel {
     }
     static void FlushComposition(){try{DwmFlush();}catch{}}
     void Place(){if(sheet!=null&&!sheet.IsDisposed)sheet.Location=new Point(0,-rail.Value);}
-    public void BeginSwap(){
+    public void BeginSwap(bool enabled){
         FinishTransition();swapping=true;
-        // Keep the already painted native page on screen during the small route swap.
-        // Do not cover it with an empty/full-opacity window or take a bitmap of edit fields.
-        if(sheet!=null&&sheet.IsHandleCreated&&sheet.Visible){
-            SendMessageW(sheet.Handle,0x000B,IntPtr.Zero,IntPtr.Zero);redrawHeld=true;
+        // Overlay the outgoing page with a light color wash, never an opaque empty screen.
+        var owner=FindForm();
+        if(enabled&&Visible&&owner!=null&&owner.Visible){
+            try{
+                if(veil==null||veil.IsDisposed)veil=new CampusPageVeil();
+                veil.BackColor=BackColor;veil.Bounds=RectangleToScreen(ClientRectangle);veil.Opacity=120/255.0;
+                if(!veil.Visible)veil.Show(owner);PaintNow(veil);
+            }catch{if(veil!=null&&!veil.IsDisposed)veil.Hide();}
         }
     }
+    public void ActivateRoute(Control next){
+        if(next==null||next==activeRoute)return;
+        // Each complete opaque, composited native page has its own parent HWND.
+        // Incoming page covers outgoing BEFORE the outgoing page is hidden. Never
+        // overlay two sets of child controls on a shared page or snapshot edits.
+        var previous=activeRoute;
+        next.BringToFront();next.Visible=true;activeRoute=next;
+        PaintNow(next);
+        if(previous!=null)previous.Visible=false;
+    }
     public void CompleteLayout(bool enabled){
-        try{
-            if(sheet!=null){
-                Place();
-                if(redrawHeld&&sheet.IsHandleCreated){SendMessageW(sheet.Handle,0x000B,new IntPtr(1),IntPtr.Zero);redrawHeld=false;}
-                PaintNow(sheet);
-            }
-            PaintNow(this);
-            // The incoming native content is already visible before the subtle color wash.
-            // This prevents a full-viewport blank, even on a slower Windows host.
-            var owner=FindForm();
-            if(enabled&&Visible&&owner!=null&&owner.Visible){
-                try{
-                    if(veil==null||veil.IsDisposed)veil=new CampusPageVeil();
-                    veil.BackColor=BackColor;veil.Bounds=RectangleToScreen(ClientRectangle);veil.Opacity=120/255.0;
-                    if(!veil.Visible)veil.Show(owner);
-                    PaintNow(veil);
-                }catch{if(veil!=null&&!veil.IsDisposed)veil.Hide();}
-            }
-            FlushComposition();
-        }finally{
-            if(redrawHeld){if(sheet!=null&&sheet.IsHandleCreated)SendMessageW(sheet.Handle,0x000B,new IntPtr(1),IntPtr.Zero);redrawHeld=false;}
-            swapping=false;
-        }
+        try{if(sheet!=null)Place();PaintNow(this);FlushComposition();}
+        finally{swapping=false;}
     }
     public void BeginTransition(bool enabled){
         if(!enabled||disposing||!Visible||!SwapCovered){FinishTransition();return;}
@@ -147,6 +139,11 @@ public sealed class CampusViewport : Panel {
 public sealed class CampusPageCanvas : Panel {
     public CampusPageCanvas(){SetStyle(ControlStyles.OptimizedDoubleBuffer|ControlStyles.AllPaintingInWmPaint|ControlStyles.ResizeRedraw,true);}
 }
+public sealed class CampusRoutePanel : Panel {
+    public CampusRoutePanel(){SetStyle(ControlStyles.OptimizedDoubleBuffer|ControlStyles.AllPaintingInWmPaint|ControlStyles.ResizeRedraw,true);TabStop=false;}
+    protected override CreateParams CreateParams{get{var p=base.CreateParams;p.ExStyle|=0x02000000;return p;}}
+}
+
 // Original system-utility identity: a bright navigation shell, frosted paper, and a sculpted
 // signal core. Sharp raster text and native accessibility semantics are retained.
 public static class CampusPaint {

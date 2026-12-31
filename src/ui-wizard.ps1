@@ -884,6 +884,21 @@ $heroAction.TabIndex=0;$hero.TabIndex=0;$statusCard.TabIndex=1;$btnRefresh.TabIn
 $btnHelp.TabIndex=0;$btnCopy.TabIndex=1;$btnExport.TabIndex=2;$rtb.TabIndex=3;$btnUninstall.TabIndex=4;$assistCard.TabIndex=3
 foreach($k in 'Overview','Setup','Tools'){$script:nav[$k].TabIndex=@('Overview','Setup','Tools').IndexOf($k)}
 $tbUser.Parent.TabIndex=2;$tbPwd.Parent.TabIndex=3;$tbUser.TabIndex=0;$tbPwd.TabIndex=0;$script:passwordToggle.TabIndex=1
+# Every page is a separately composited opaque native parent. Switching never paints one
+# page's child HWNDs over another page's child HWNDs. Existing input controls are reparented once.
+$script:routePanels=@{};$script:routeTitles=@{}
+$routes=@{
+    Overview=@{Kicker='工作台  /  连接';Title='校园网概览';Subtitle='查看连接、守护与当天的联网记录。';Cards=@($hero,$statusCard)}
+    Setup=@{Kicker='工作台  /  设置';Title='连接设置';Subtitle='配置自己的校园网账号；仅在本机保存。';Cards=@($configCard,$assistCard)}
+    Tools=@{Kicker='工作台  /  支持';Title='诊断与维护';Subtitle='查看本次操作，导出安全的诊断摘要。';Cards=@($toolsCard)}
+}
+$pageKicker.Dispose();$pageTitle.Dispose();$pageSubtitle.Dispose()
+foreach($k in 'Overview','Setup','Tools'){
+    $pane=New-Object CampusRoutePanel;$pane.BackColor=$C_BG;$pane.Visible=$false;$pane.AccessibleName=$routes[$k].Title
+    $canvas.Controls.Add($pane);$script:routePanels[$k]=$pane
+    $script:routeTitles[$k]=@{Kicker=(Add-AirLabel $pane $routes[$k].Kicker 9 $true);Title=(Add-AirLabel $pane $routes[$k].Title 24 $true);Subtitle=(Add-AirLabel $pane $routes[$k].Subtitle 10.5 $false)}
+    foreach($card in $routes[$k].Cards){$pane.Controls.Add($card);$card.Visible=$true}
+}
 $tbUser.Add_TextChanged({Clear-AirFieldError});$tbPwd.Add_TextChanged({Clear-AirFieldError});$tbOther.Add_TextChanged({Clear-AirFieldError})
 $form.KeyPreview=$true
 $form.Add_KeyDown({
@@ -926,8 +941,9 @@ function Apply-AirTheme {
     $navBar.PillBorder=if($script:airTone -eq 'Dark'){As-Color '#647CA9'}else{As-Color '#B8CCED'}
     $navBar.TrackColor=$p.Tint
     $brand.BackColor=[System.Drawing.Color]::Transparent;$subtitle.BackColor=[System.Drawing.Color]::Transparent
-    foreach($a in @($navSection,$railNote,$railFooter,$pageKicker,$pageSubtitle,$assistText)){$a.ForeColor=$p.Muted}
-    foreach($a in @($pageTitle,$assistTitle)){$a.ForeColor=$p.Text}
+    foreach($a in @($navSection,$railNote,$railFooter,$assistText)){$a.ForeColor=$p.Muted}
+    $assistTitle.ForeColor=$p.Text
+    foreach($k in 'Overview','Setup','Tools'){$script:routePanels[$k].BackColor=$p.Bg;$t=$script:routeTitles[$k];$t.Kicker.ForeColor=$p.Muted;$t.Title.ForeColor=$p.Text;$t.Subtitle.ForeColor=$p.Muted}
     $assistCard.BackColor=$p.Card
     foreach($step in $assistRows){$step.Number.ForeColor=$p.Link;$step.Title.ForeColor=$p.Text}
     $assistPrivacy.ForeColor=$p.Muted;$statusExplanation.ForeColor=$p.Muted;$toolsDivider.BackColor=$p.Line;$logCaption.ForeColor=$p.Muted
@@ -975,7 +991,7 @@ function Switch-AirPage([string]$name,[string]$source='Nav'){
         $tbPwd.UseSystemPasswordChar=$true;$script:passwordToggle.Text='显示'
     }
     $motion=Test-AirMotion
-    $viewport.BeginSwap()
+    $viewport.BeginSwap($motion)
     $script:airPage=$name;$viewport.ScrollToTop();$form.AcceptButton=$null
     $script:routeLayout=$true
     try{Apply-AirRoute;Paint-AirNavigation}finally{$script:routeLayout=$false;$viewport.CompleteLayout($motion)}
@@ -999,11 +1015,7 @@ function Set-OperationFeedback([string]$message,[string]$level='info'){
 }
 function Apply-AirRoute {
     if(-not $script:routeHeights){Fit-Window;return}
-    $isOverview=$script:airPage -eq 'Overview';$isSetup=$script:airPage -eq 'Setup';$isTools=$script:airPage -eq 'Tools'
-    $hero.Visible=$isOverview;$statusCard.Visible=$isOverview;$configCard.Visible=$isSetup;$toolsCard.Visible=$isTools;$assistCard.Visible=$isSetup
-    $pageKicker.Text='工作台  /  '+@{Overview='连接';Setup='设置';Tools='支持'}[$script:airPage]
-    $pageTitle.Text=@{Overview='校园网概览';Setup='连接设置';Tools='诊断与维护'}[$script:airPage]
-    $pageSubtitle.Text=@{Overview='查看连接、守护与当天的联网记录。';Setup='配置自己的校园网账号；仅在本机保存。';Tools='查看本次操作，导出安全的诊断摘要。'}[$script:airPage]
+    $viewport.ActivateRoute($script:routePanels[$script:airPage])
     $viewport.SetExtent($script:routeWidth,$script:routeHeights[$script:airPage],$script:routeScrollStep)
 }
 function Fit-Window {
@@ -1069,9 +1081,7 @@ function Fit-Window {
         $themeButton.Text=if($script:airTone -eq 'Contrast'){if($wide){'高对比度'}else{'高对比'}}elseif($wide){'外观：'+@{System='系统';Light='浅色';Dark='深色'}[$script:appearance]}else{@{System='系统';Light='浅色';Dark='深色'}[$script:appearance]}
 
         $sideAssist=$wide -and $cw -ge (S 660)
-        $pageKicker.SetBounds($left,(S 14),$cw,(S 20))
-        $pageTitle.SetBounds($left,(S 35),$cw,(S 45))
-        $pageSubtitle.SetBounds($left,(S 81),$cw,($(if($wide){S 25}else{S 35})))
+        foreach($k in 'Overview','Setup','Tools'){$t=$script:routeTitles[$k];$t.Kicker.SetBounds($left,(S 14),$cw,(S 20));$t.Title.SetBounds($left,(S 35),$cw,(S 45));$t.Subtitle.SetBounds($left,(S 81),$cw,($(if($wide){S 25}else{S 35})))}
         # Layout all three pages before a route change. The next page is already
         # sized; a click only exchanges visibility, title and scroll extent.
         $pageTop=if($wide){S 117}else{S 123}
@@ -1163,6 +1173,7 @@ function Fit-Window {
         }
         foreach($c in @($heroAction,$btnInstall,$btnRefresh,$btnCopy,$btnExport,$btnPause,$btnHelp,$btnUninstall,$chipDaemon,$chipNet,$metricA,$metricB,$tbUser.Parent,$tbPwd.Parent,$rtb)){Set-RoundRegion $c (S 12)}
         $routeHeights['Tools']=$y+$bottomPad
+        foreach($k in 'Overview','Setup','Tools'){$script:routePanels[$k].SetBounds(0,0,$width,[Math]::Max($routeHeights[$k],$viewport.Height))}
         $script:routeHeights=$routeHeights;$script:routeWidth=$width;$script:routeScrollStep=S 20
         Apply-AirRoute
         if(-not $script:routeLayout){
@@ -1821,8 +1832,10 @@ if ($offlineSmoke) {
             $fp=$form.PointToClient($panel.PointToScreen([System.Drawing.Point]::new(10,10)))
             $skip=[System.Windows.Forms.GetChildAtPointSkip]::Invisible
             $formHit=$form.GetChildAtPoint($fp,$skip)
+            $route=$script:routePanels[$script:airPage]
             $canvasHit=$canvas.GetChildAtPoint([System.Drawing.Point]::new(($panel.Left+10),($panel.Top+10)),$skip)
-            Assert-Smoke ($formHit -eq $viewport -and $canvasHit -eq $panel) ('Visible route occluded: '+$script:airPage+' form-hit='+$(if($formHit){$formHit.GetType().Name}else{'none'})+' canvas-hit='+$(if($canvasHit){$canvasHit.GetType().Name+' visible='+$canvasHit.Visible}else{'none'}))
+            $routeHit=$route.GetChildAtPoint([System.Drawing.Point]::new(($panel.Left+10),($panel.Top+10)),$skip)
+            Assert-Smoke ($formHit -eq $viewport -and $canvasHit -eq $route -and $routeHit -eq $panel) ('Visible route occluded: '+$script:airPage+' form-hit='+$(if($formHit){$formHit.GetType().Name}else{'none'})+' canvas-hit='+$(if($canvasHit){$canvasHit.GetType().Name+' visible='+$canvasHit.Visible}else{'none'}))
             $tp=$viewport.PointToClient($titleControl.PointToScreen([System.Drawing.Point]::new(3,3)))
             Assert-Smoke ($titleControl.Visible -and $viewport.ClientRectangle.Contains($tp)) 'Route title not visibly inside viewport'
         }
