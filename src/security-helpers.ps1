@@ -112,6 +112,34 @@ function Add-CampusSecureFile([string]$path) {
     Assert-CampusSecureAcl $path
 }
 
+# Deploy only the isolated, verified package. This function never registers or starts tasks.
+function Install-CampusSecurePackage([string]$sourceDir, [string]$rootDir) {
+    $installFiles = @('campus-autologin.ps1', 'toast.ps1', 'setup-task.ps1', 'uninstall.ps1',
+        'elevate.ps1', 'install-admin.bat', 'security-helpers.ps1')
+    foreach ($f in $installFiles) {
+        if (-not (Test-Path -LiteralPath (Join-Path $sourceDir $f) -PathType Leaf)) {
+            throw '安装文件不完整，请重新解包。'
+        }
+    }
+    Set-CampusSecureDirectory $rootDir
+    $packageDir = Join-Path $rootDir ('package-' + [guid]::NewGuid().ToString('N'))
+    Set-CampusSecureDirectory $packageDir
+    foreach ($f in $installFiles) {
+        $target = Join-Path $packageDir $f
+        Copy-Item -LiteralPath (Join-Path $sourceDir $f) -Destination $target -ErrorAction Stop
+        Add-CampusSecureFile $target
+    }
+    $pointer = Join-Path $packageDir 'data-path.txt'
+    Set-Content -LiteralPath $pointer -Value $sourceDir -Encoding UTF8 -ErrorAction Stop
+    Add-CampusSecureFile $pointer
+    Assert-CampusSecureAcl $rootDir
+    Assert-CampusSecureAcl $packageDir
+    foreach ($f in ($installFiles + 'data-path.txt')) {
+        Assert-CampusSecureAcl (Join-Path $packageDir $f)
+    }
+    return $packageDir
+}
+
 function Get-CampusVerifiedAsset($release) {
     $tag = [string]$release.tag_name
     if ($tag -notmatch '^[vV]?[0-9]+(?:\.[0-9]+){1,3}$') { return $null }

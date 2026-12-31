@@ -36,26 +36,8 @@ try {
     $commonData = [Environment]::GetFolderPath([Environment+SpecialFolder]::CommonApplicationData)
     if (-not $commonData) { throw '系统安装目录不可用。' }
     $root = Join-Path $commonData 'CampusAutoLogin'
-    $installFiles = @('campus-autologin.ps1', 'toast.ps1', 'setup-task.ps1', 'uninstall.ps1', 'elevate.ps1', 'install-admin.bat', 'security-helpers.ps1')
-    foreach ($f in $installFiles) {
-        if (-not (Test-Path -LiteralPath (Join-Path $dir $f) -PathType Leaf)) { throw '安装文件不完整，请重新解包。' }
-    }
-    # 使用独立的新目录，全部文件与权限确认后才切换任务；原目录不在失败时被覆盖。
-    Set-CampusSecureDirectory $root
-    $secDir = Join-Path $root ('package-' + [guid]::NewGuid().ToString('N'))
-    Set-CampusSecureDirectory $secDir
-    foreach ($f in $installFiles) {
-        $target = Join-Path $secDir $f
-        Copy-Item -LiteralPath (Join-Path $dir $f) -Destination $target -ErrorAction Stop
-        Add-CampusSecureFile $target
-    }
-    $pointer = Join-Path $secDir 'data-path.txt'
-    Set-Content -LiteralPath $pointer -Value $dir -Encoding UTF8 -ErrorAction Stop
-    Add-CampusSecureFile $pointer
-    Assert-CampusSecureAcl $secDir
-    foreach ($f in ($installFiles + 'data-path.txt')) {
-        Assert-CampusSecureAcl (Join-Path $secDir $f)
-    }
+    # 同一套部署函数可在独立目录中脱机验收，不注册或运行应用任务。
+    $secDir = Install-CampusSecurePackage $dir $root
     $script = Join-Path $secDir 'campus-autologin.ps1'
     Log '[OK] 系统安装目录与文件权限已确认。'
 } catch {

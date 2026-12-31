@@ -54,6 +54,28 @@ try {
     Assert-Throws { Assert-CampusSecureAcl $sample } 'Unexpected write access was not rejected'
     Add-CampusSecureFile $sample
 
+    # Execute the actual deployment stage against an isolated root, never a task.
+    $deployRoot = Join-Path $tmp 'deployed'
+    $sourceDir = Join-Path $root 'src'
+    $deployed = Install-CampusSecurePackage $sourceDir $deployRoot
+    Assert-CampusSecureAcl $deployRoot
+    Assert-CampusSecureAcl $deployed
+    foreach ($name in @('campus-autologin.ps1','toast.ps1','setup-task.ps1','uninstall.ps1',
+        'elevate.ps1','install-admin.bat','security-helpers.ps1')) {
+        $sourceHash = (Get-FileHash -LiteralPath (Join-Path $sourceDir $name) -Algorithm SHA256).Hash
+        $target = Join-Path $deployed $name
+        Assert-CampusSecureAcl $target
+        Assert-True ((Get-FileHash -LiteralPath $target -Algorithm SHA256).Hash -eq $sourceHash) "Deployment bytes differ: $name"
+    }
+    $pointer = Join-Path $deployed 'data-path.txt'
+    Assert-CampusSecureAcl $pointer
+    Assert-True ((Get-Content -LiteralPath $pointer -Raw).Trim() -ceq $sourceDir) 'Deployment pointer incorrect'
+    $emptySource = Join-Path $tmp 'empty-source'
+    New-Item -ItemType Directory -Path $emptySource | Out-Null
+    $failedRoot = Join-Path $tmp 'failed-deployment'
+    Assert-Throws { Install-CampusSecurePackage $emptySource $failedRoot } 'Incomplete source accepted'
+    Assert-True (-not (Test-Path -LiteralPath $failedRoot)) 'Incomplete source touched target'
+
     # Release verifier: purely local metadata and bytes, no download or execution.
     $artifact = Join-Path $pkg 'fixture.bin'
     [IO.File]::WriteAllBytes($artifact, [byte[]]@(1,2,3,4))
