@@ -31,6 +31,10 @@ try{
         ConvertTo-Json | Set-Content -LiteralPath (Join-Path $tmp 'runtime-state.json')
     $metric=Get-CampusLocalMetrics $tmp $now
     Assert-True (-not $metric.Alive -and $null -eq $metric.Drops) 'future or stale metrics accepted'
+    @{UpdatedAt=$now.AddMinutes(20).ToString('o');StatsDay=$now.ToString('yyyy-MM-dd');DropsToday=3;AvgGrabMs=440} |
+        ConvertTo-Json | Set-Content -LiteralPath (Join-Path $tmp 'runtime-state.json')
+    $badClock=Get-CampusLocalMetrics $tmp $now
+    Assert-True (-not $badClock.Alive -and $null -eq $badClock.Drops -and $null -eq $badClock.AvgMs) 'Future heartbeat cannot establish current metrics'
     $cfg=Join-Path $tmp 'config.json'
     $password=Protect-CampusPassword 'PRIVATE-PASS-fixture'
     Save-CampusClientConfig $cfg @{Account='PRIVATE-USER-fixture';Password=$password;PortalUrl='http://private.example.invalid'}

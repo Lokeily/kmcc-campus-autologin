@@ -86,17 +86,23 @@ jobs:
           $gui = Join-Path $out 'ui-smoke'
           powershell.exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $payload 'ui-wizard.ps1') -InstallDir $data -OfflineSmokeOutput $gui
           if ($LASTEXITCODE -ne 0) { throw 'Actual WinForms smoke failed' }
-          foreach ($file in @('ui-smoke.json','client-wide.png','client-compact.png')) {
+          foreach ($file in @('ui-smoke.json','client-wide.png','client-compact.png','client-dark.png','client-settings.png','client-tools.png')) {
             if (-not (Test-Path -LiteralPath (Join-Path $gui $file))) { throw "Missing GUI evidence: $file" }
           }
           $result = Get-Content -LiteralPath (Join-Path $gui 'ui-smoke.json') -Raw | ConvertFrom-Json
-          if (-not $result.GuiVisible -or -not $result.WideLayout -or -not $result.CompactLayout -or $result.NetworkAccess -or $result.TaskRegistration) {
+          if (-not $result.GuiVisible -or -not $result.WideLayout -or -not $result.CompactLayout -or -not $result.ThemeSwitch -or -not $result.Diagnostics -or -not $result.Settings -or $result.NetworkAccess -or $result.TaskRegistration) {
             throw 'GUI validation evidence incomplete'
           }
+      - name: Launch EXE through its normal entry in a disposable Windows profile
+        shell: powershell
+        run: |
+          $out = Join-Path $env:RUNNER_TEMP 'kmcc-preview-output'
+          $package = Get-ChildItem -LiteralPath $out -Filter '*.exe' | Select-Object -First 1
+          ./tests/check_gui_entry.ps1 -PackagePath $package.FullName -OutputDir (Join-Path $out 'ui-smoke')
       - name: Store verified preview installer and actual WinForms renders
         uses: actions/upload-artifact@v4
         with:
-          name: KMCC-Windows-v1.3.0-preview
+          name: KMCC-Windows-v1.4.0-preview
           path: ${{ runner.temp }}/kmcc-preview-output/
           retention-days: 14
           if-no-files-found: error

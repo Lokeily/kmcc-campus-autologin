@@ -45,7 +45,7 @@ function Get-CampusLocalMetrics([string]$InstallDir, [datetime]$Now = (Get-Date)
                 $result.Heartbeat = if ($age -lt 1) { '刚刚' } elseif ($age -lt 1440) { "$([Math]::Floor($age)) 分钟前" } else { '超过一天' }
             }
         }
-        if ([string]$j.StatsDay -eq $Now.ToString('yyyy-MM-dd')) {
+        if ($j.UpdatedAt -and $age -ge 0 -and ([datetime]$j.UpdatedAt).Date -eq $Now.Date -and [string]$j.StatsDay -eq $Now.ToString('yyyy-MM-dd')) {
             $d = 0; $a = 0
             if ([int]::TryParse([string]$j.DropsToday, [ref]$d) -and $d -ge 0 -and $d -le 1000000) { $result.Drops = $d }
             if ([int]::TryParse([string]$j.AvgGrabMs, [ref]$a) -and $a -gt 0 -and $a -le 3600000) { $result.AvgMs = $a }

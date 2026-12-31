@@ -41,7 +41,7 @@ CORE = [
     'setup-task.ps1',
     'uninstall.ps1',
     'elevate.ps1', 'install-admin.bat',
-    'ui-wizard.ps1', 'toast.ps1', 'security-helpers.ps1', 'client-helpers.ps1',
+    'ui-wizard.ps1', 'toast.ps1', 'security-helpers.ps1', 'client-helpers.ps1', 'client-glass.ps1',
     u'使用说明.txt',
 ]
 
@@ -78,7 +78,7 @@ ps_bat = (
     "$m=[regex]::Match($raw,'(?s)'+[regex]::Escape($tag)+'(.*?)'+[regex]::Escape($endtag)); "
     "if(-not $m.Success){ Write-Host 'ERROR: package data missing'; exit 1 }; "
     "$b64=($m.Groups[1].Value -replace '\\s',''); "
-    "$zip=[IO.Path]::Combine($env:TEMP,'campus_install_pkg.zip'); "
+    "$zip=[IO.Path]::Combine($env:TEMP,('campus_install_'+[guid]::NewGuid().ToString('N')+'.zip')); "
     "[IO.File]::WriteAllBytes($zip,[Convert]::FromBase64String($b64)); "
     "$dir=[Environment]::GetEnvironmentVariable('CAMPUS_INSTALL_DIR'); "
     "if(-not $dir){ $dir=[IO.Path]::Combine($env:LOCALAPPDATA,'CampusAutoLogin') }; "
@@ -133,31 +133,28 @@ for name, data in payload.items():
     d[name] = base64.b64encode(data).decode('ascii')
 open(os.path.join(TMP, 'payload.dat'), 'w', encoding='ascii').write(json.dumps(d, ensure_ascii=True))
 
-run_ps1 = r"""$ErrorActionPreference = 'SilentlyContinue'
+run_ps1 = r"""$ErrorActionPreference = 'Stop'
 $log = Join-Path $env:TEMP 'campus_install_trace.txt'
 "[$(Get-Date -Format 'yyyy-MM-dd HH:mm:ss')] run.ps1 start" | Set-Content $log -Encoding UTF8
 
 $dir = $PSScriptRoot
 $obj = (Get-Content -Raw (Join-Path $dir 'payload.dat')) | ConvertFrom-Json
-$unpack = Join-Path $env:TEMP '__campus_unpack'
-Remove-Item $unpack -Recurse -Force -ErrorAction SilentlyContinue
+$unpack = Join-Path $env:TEMP ('kmcc_unpack_'+[guid]::NewGuid().ToString('N'))
 New-Item $unpack -ItemType Directory -Force | Out-Null
+try {
 foreach ($p in $obj.PSObject.Properties) {
     $b = [Convert]::FromBase64String($p.Value)
     [IO.File]::WriteAllBytes((Join-Path $unpack $p.Name), $b)
 }
 $inst = Join-Path $env:LOCALAPPDATA 'CampusAutoLogin'
 New-Item $inst -ItemType Directory -Force | Out-Null
-# 尽力停止旧任务与旧守护进程, 避免覆盖文件时被占用/新旧版本混杂
-# (普通权限杀 SYSTEM 进程会静默失败, 由后续提权安装流程兜底清理)
-schtasks.exe /End /TN CampusAutoLogin | Out-Null
-Get-CimInstance Win32_Process -Filter "Name='powershell.exe'" -ErrorAction SilentlyContinue |
-    Where-Object { $_.CommandLine -like '*campus-autologin.ps1*' } |
-    ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
+# Opening the user interface must not stop or reconfigure the running connection.
+# Privileged deployment remains the explicit Save and Enable action only.
 Get-ChildItem $unpack -File | Where-Object { $_.Name -ne 'config.json' } | Copy-Item -Destination $inst -Force
 if (-not (Test-Path (Join-Path $inst 'config.json'))) {
     Copy-Item (Join-Path $unpack 'config.json') $inst -Force
 }
+} finally { Remove-Item -LiteralPath $unpack -Recurse -Force -ErrorAction SilentlyContinue }
 Add-Content $log 'files copied'
 $psi = New-Object System.Diagnostics.ProcessStartInfo
 $psi.FileName = 'powershell.exe'
