@@ -293,15 +293,15 @@ public sealed class CampusActionButton : Button {
         var g=e.Graphics;var r=ClientRectangle;
         if(Contrast){
             g.Clear(SystemColors.Control);g.SmoothingMode=SmoothingMode.AntiAlias;
-            Color ink=Selected?SystemColors.HighlightText:SystemColors.ControlText;
+            Color contrastInk=Selected?SystemColors.HighlightText:SystemColors.ControlText;
             if(Selected){
                 using(var path=CampusPaint.Round(new RectangleF(1,1,Math.Max(2,Width-3),Math.Max(2,Height-3)),18))
                 using(var brush=new SolidBrush(SystemColors.Highlight))g.FillPath(brush,path);
             }
-            if(Focused&&ShowFocusCues)ControlPaint.DrawFocusRectangle(g,new Rectangle(2,2,Math.Max(2,Width-4),Math.Max(2,Height-4)),ink,SystemColors.Control);
+            if(Focused&&ShowFocusCues)ControlPaint.DrawFocusRectangle(g,new Rectangle(2,2,Math.Max(2,Width-4),Math.Max(2,Height-4)),contrastInk,SystemColors.Control);
             int gi,gx;var txt=TextRect(out gi,out gx);
-            if(!String.IsNullOrEmpty(Glyph))CampusPaint.Glyph(g,Glyph,ink,gx,Stacked?7:(r.Height-gi)/2f,gi);
-            TextRenderer.DrawText(g,Text,Font,txt,ink,BasicText|(Stacked||(!Leading&&String.IsNullOrEmpty(Glyph))?TextFormatFlags.HorizontalCenter:TextFormatFlags.Left));
+            if(!String.IsNullOrEmpty(Glyph))CampusPaint.Glyph(g,Glyph,contrastInk,gx,Stacked?7:(r.Height-gi)/2f,gi);
+            TextRenderer.DrawText(g,Text,Font,txt,contrastInk,BasicText|(Stacked||(!Leading&&String.IsNullOrEmpty(Glyph))?TextFormatFlags.HorizontalCenter:TextFormatFlags.Left));
             return;
         }
         if(r.Width<5 || r.Height<5)return;
