@@ -219,3 +219,13 @@ function Select-BestProbeHosts {
     }
     return @{ Hosts = @('223.5.5.5', '114.114.114.114'); Detail = '223.5.5.5, 114.114.114.114 (默认)' }
 }
+
+# Only school-published fixed entry points; do not send app-stored credentials or
+# discover/guess private account APIs. User completes all actions in their browser.
+function Get-CampusOfficialAccountLinks([string]$campus) {
+    switch -CaseSensitive ($campus) {
+        'Yanglin' { return [pscustomobject]@{ Campus='杨林校区'; Account='https://ylwf.ynnubs.com/Self/login/?302=LI'; Recharge='http://ylwf.ynnubs.com/WebPay'; Legacy='http://ylwf.ynnubs.com/Self/dashboard'; Qr='webpay_yanglin.png' } }
+        'Haiyuan' { return [pscustomobject]@{ Campus='海源校区'; Account='https://hywf.ynnubs.com/Self/login/?302=LI'; Recharge='http://hywf.ynnubs.com/WebPay'; Legacy=''; Qr='webpay_haiyuan.png' } }
+        default { return $null }
+    }
+}

@@ -38,7 +38,7 @@ public static class DpiAwareHelper {
 $cfgPath = Join-Path $InstallDir 'config.json'
 $pauseFlagPath = Join-Path $InstallDir 'pause.flag'
 $daemonLogPath = Join-Path $InstallDir 'campus-autologin.log'
-$AppVersion = 'v1.5.1'
+$AppVersion = 'v1.6.0'
 
 # 布局使用可缩放尺寸，窄窗转为单栏并滚动，不再裁切控件。
 $script:DPI = 1.0
@@ -813,8 +813,8 @@ $brandMark=New-Object CampusSignalSurface;$brandMark.Material='brand';$header.Co
 $navBar=New-Object CampusNavSurface;$header.Controls.Add($navBar)
 $navWideFont=[System.Drawing.Font]::new($FF_UI,(FS 10),[System.Drawing.FontStyle]::Bold,[System.Drawing.GraphicsUnit]::Pixel)
 $navCompactFont=[System.Drawing.Font]::new($FF_UI,(FS 8.6),[System.Drawing.FontStyle]::Bold,[System.Drawing.GraphicsUnit]::Pixel)
-$script:nav=@{};$script:navLabels=@{Overview='概览';Setup='连接设置';Tools='诊断'}
-foreach($d in @(@('Overview','概览'),@('Setup','连接设置'),@('Tools','诊断'))){
+$script:nav=@{};$script:navLabels=@{Overview='概览';Setup='连接设置';Tools='诊断';Account='账号中心'}
+foreach($d in @(@('Overview','概览'),@('Setup','连接设置'),@('Tools','诊断'),@('Account','账号中心'))){
     $b=New-UiButton $d[1];$b.Tag=$d[0];$b.AccessibleName='导航：'+$d[1]
     $b.Add_Click({Switch-AirPage ([string]$this.Tag)})
     $navBar.Controls.Add($b);$script:nav[$d[0]]=$b
@@ -830,8 +830,8 @@ $themeButton.Add_Click({
 })
 $themeButton.Glyph='Moon';$header.Controls.Add($themeButton)
 $navSection=Add-AirLabel $header '工作区' 9 $true
-$railFooter=Add-AirLabel $header 'KMCC  /  v1.5.1' 9 $true
-$railNote=Add-AirLabel $header "本机客户端`r`nCtrl + 1 / 2 / 3 切页" 9 $false
+$railFooter=Add-AirLabel $header 'KMCC  /  v1.6.0' 9 $true
+$railNote=Add-AirLabel $header "本机客户端`r`nCtrl + 1 / 2 / 3 / 4 切页" 9 $false
 $pageKicker=Add-AirLabel $canvas '工作台' 9 $true
 $pageTitle=Add-AirLabel $canvas '校园网概览' 24 $true
 $pageSubtitle=Add-AirLabel $canvas '查看连接、守护与当天的联网记录。' 10.5 $false
@@ -859,8 +859,8 @@ $heroAction=New-UiButton '配置连接'
 $heroAction.Glyph='Arrow';$heroAction.Add_Click({Switch-AirPage 'Setup' 'Entry'});$hero.Controls.Add($heroAction)
 $toolsCard=New-Object CampusSignalSurface;$canvas.Controls.Add($toolsCard)
 $toolsTitle=Add-AirLabel $toolsCard '连接支持' 16 $true
-$toolsSub=Add-AirLabel $toolsCard '检查工作状态；需要帮助时，分享不含账号和地址的摘要。' 10 $false
-$toolsPrivacy=Add-AirLabel $toolsCard '诊断仅在本机生成。不会自动上传，亦不含原始日志。' 9 $false
+$toolsSub=Add-AirLabel $toolsCard '检查连接状态；诊断摘要不含账号及地址。' 10 $false
+$toolsPrivacy=Add-AirLabel $toolsCard '诊断仅在本机生成，不上传原始日志。' 9 $false
 $toolsRemove=Add-AirLabel $toolsCard '移除客户端及其配置' 10 $true
 $toolsDivider=New-Object System.Windows.Forms.Panel;$toolsCard.Controls.Add($toolsDivider)
 $logCaption=Add-AirLabel $toolsCard '仅显示当前窗口的操作，不含账号或密码。' 9 $false
@@ -882,8 +882,72 @@ $chkAlways.AccessibleName='发现校园网时主动自动连接'
 $brand.TabStop=$false;$navBar.TabIndex=1;$themeButton.TabIndex=2;$viewport.TabIndex=1;$header.TabIndex=0
 $heroAction.TabIndex=0;$hero.TabIndex=0;$statusCard.TabIndex=1;$btnRefresh.TabIndex=0;$chipPanel.TabIndex=1;$chipDaemon.TabIndex=0;$chipNet.TabIndex=1;$btnPause.TabIndex=2
 $btnHelp.TabIndex=0;$btnCopy.TabIndex=1;$btnExport.TabIndex=2;$rtb.TabIndex=3;$btnUninstall.TabIndex=4;$assistCard.TabIndex=3
-foreach($k in 'Overview','Setup','Tools'){$script:nav[$k].TabIndex=@('Overview','Setup','Tools').IndexOf($k)}
+foreach($k in 'Overview','Setup','Tools','Account'){$script:nav[$k].TabIndex=@('Overview','Setup','Tools','Account').IndexOf($k)}
 $tbUser.Parent.TabIndex=2;$tbPwd.Parent.TabIndex=3;$tbUser.TabIndex=0;$tbPwd.TabIndex=0;$script:passwordToggle.TabIndex=1
+# Account center: verified school-published browser entry only. No stored account or
+# password is passed to another host; no guesswork or fake usage/account metrics.
+$accountCard=New-Object CampusSignalSurface;$canvas.Controls.Add($accountCard)
+$accountHeading=Add-AirLabel $accountCard '校园网账户' 16 $true
+$accountSub=Add-AirLabel $accountCard '登录校方自助平台，查看本人的账户信息。' 10 $false
+$accountCampusLabel=Add-AirLabel $accountCard '所在校区' 10 $true
+$accountCampus=New-Object System.Windows.Forms.ComboBox;$accountCampus.DropDownStyle='DropDownList';$accountCampus.Font=$cbCampus.Font;$accountCampus.AccessibleName='账户中心校区（不会修改连接设置）'
+[void]$accountCampus.Items.Add('杨林校区');[void]$accountCampus.Items.Add('海源校区');$accountCard.Controls.Add($accountCampus)
+$accountMetrics=@()
+foreach($m in @(@('余额','登录后查看'),@('累计时长','登录后查看'),@('流量','登录后查看'),@('在线设备','在官网管理'))){
+    $tile=New-Object CampusSignalSurface;$accountCard.Controls.Add($tile)
+    $mt=Add-AirLabel $tile $m[0] 9 $false;$mv=Add-AirLabel $tile $m[1] 12 $true
+    $accountMetrics+=,[pscustomobject]@{Tile=$tile;Title=$mt;Value=$mv}
+}
+$accountPortal=New-UiButton '打开校方自助平台';$accountPortal.Glyph='External';$accountCard.Controls.Add($accountPortal)
+$accountExplain=Add-AirLabel $accountCard '本人登录后，在官方界面确认自己的设备下线。客户端不会读取账户或传送密码。' 9 $false
+$accountLegacy=New-UiButton '杨林旧版 HTTP 入口';$accountLegacy.Glyph='External';$accountCard.Controls.Add($accountLegacy)
+$payCard=New-Object CampusSignalSurface;$canvas.Controls.Add($payCard)
+$payHeading=Add-AirLabel $payCard '校园网充值' 16 $true
+$paySub=Add-AirLabel $payCard '扫描校方网址二维码，或复制网址到微信。' 10 $false
+$payQr=New-Object System.Windows.Forms.PictureBox;$payQr.BackColor=[System.Drawing.Color]::White;$payQr.SizeMode='Zoom';$payQr.AccessibleName='校方充值网址二维码，不是直接收款码';$payCard.Controls.Add($payQr)
+$payUrl=Add-AirLabel $payCard '' 9 $true
+$payWarning=Add-AirLabel $payCard 'HTTP 未加密。请核对域名，不在不可信网络输入敏感信息。' 9 $false
+$payCopy=New-UiButton '复制网址';$payCopy.Glyph='Copy';$payCard.Controls.Add($payCopy)
+$payOpen=New-UiButton '在浏览器打开';$payOpen.Glyph='External';$payCard.Controls.Add($payOpen)
+$payHint=Add-AirLabel $payCard '复制后可粘贴到微信。支付由校方页面处理，软件不收款。' 9 $false
+$script:accountImages=@{}
+foreach($campusKey in 'Yanglin','Haiyuan'){
+    $asset=Get-CampusOfficialAccountLinks $campusKey
+    try{$im=[System.Drawing.Image]::FromFile((Join-Path $PSScriptRoot $asset.Qr));try{$script:accountImages[$campusKey]=[System.Drawing.Bitmap]::new($im)}finally{$im.Dispose()}}catch{}
+}
+function Update-AccountCenter {
+    $key=if($accountCampus.SelectedIndex -eq 1){'Haiyuan'}else{'Yanglin'}
+    $script:accountLinks=Get-CampusOfficialAccountLinks $key
+    $payUrl.Text=$script:accountLinks.Recharge
+    $payQr.Image=if($script:accountImages.ContainsKey($key)){$script:accountImages[$key]}else{$null}
+    $payQr.AccessibleDescription=$script:accountLinks.Recharge
+    $accountLegacy.Visible=[bool]$script:accountLinks.Legacy
+    $paySub.Text=if($payQr.Image){'扫描校方网址二维码，或复制网址到微信。'}else{'二维码暂不可用，可复制网址到微信。'}
+}
+function Open-OfficialAccountLink([ValidateSet('Account','Legacy','Recharge')][string]$kind) {
+    # The URI comes from the fixed school allowlist, never from an edit control.
+    if($offlineSmoke -or -not $script:accountLinks){return}
+    $uriText=[string]$script:accountLinks.$kind
+    if(-not $uriText){return}
+    $uri=[uri]$uriText
+    if($uri.Scheme -eq 'http'){
+        $message="即将打开校方 HTTP 页面：`n$uriText`n`nHTTP 未加密。请确认网络与域名可信；若浏览器出现安全警告，请停止，不要输入密码或支付信息。`n软件不会代登录、代支付或操作设备。继续打开吗？"
+        if([System.Windows.Forms.MessageBox]::Show($message,'外部校方 HTTP 链接','YesNo','Warning') -ne 'Yes'){return}
+    }
+    try{Start-Process $uriText -ErrorAction Stop}catch{Set-OperationFeedback '浏览器未打开，请复制网址后手动打开。' 'warn'}
+}
+$accountPortal.Add_Click({Open-OfficialAccountLink 'Account'})
+$accountLegacy.Add_Click({Open-OfficialAccountLink 'Legacy'})
+$payOpen.Add_Click({Open-OfficialAccountLink 'Recharge'})
+$payCopy.Add_Click({
+    try{[System.Windows.Forms.Clipboard]::SetText([string]$script:accountLinks.Recharge);Set-OperationFeedback '已复制校方充值网址，可粘贴到微信。' 'ok'}
+    catch{Set-OperationFeedback '剪贴板不可用，请手动输入二维码下方的网址。' 'warn'}
+})
+$accountCampus.Add_SelectedIndexChanged({Update-AccountCenter})
+$accountCampus.SelectedIndex=if($cbCampus.SelectedIndex -eq 1){1}else{0}
+$script:accountCampusVisited=$false
+$accountCampus.TabIndex=0;$accountPortal.TabIndex=1;$accountLegacy.TabIndex=2;$accountCard.TabIndex=0;$payCard.TabIndex=1;$payCopy.TabIndex=0;$payOpen.TabIndex=1
+$form.Add_FormClosed({foreach($im in $script:accountImages.Values){$im.Dispose()}})
 # Every page is a separately composited opaque native parent. Switching never paints one
 # page's child HWNDs over another page's child HWNDs. Existing input controls are reparented once.
 $script:routePanels=@{};$script:routeTitles=@{}
@@ -891,9 +955,10 @@ $routes=@{
     Overview=@{Kicker='工作台  /  连接';Title='校园网概览';Subtitle='查看连接、守护与当天的联网记录。';Cards=@($hero,$statusCard)}
     Setup=@{Kicker='工作台  /  设置';Title='连接设置';Subtitle='配置自己的校园网账号；仅在本机保存。';Cards=@($configCard,$assistCard)}
     Tools=@{Kicker='工作台  /  支持';Title='诊断与维护';Subtitle='查看本次操作，导出安全的诊断摘要。';Cards=@($toolsCard)}
+    Account=@{Kicker='工作台  /  账户';Title='账号中心';Subtitle='校方自助服务与校园网充值，账号数据以官方为准。';Cards=@($accountCard,$payCard)}
 }
 $pageKicker.Dispose();$pageTitle.Dispose();$pageSubtitle.Dispose()
-foreach($k in 'Overview','Setup','Tools'){
+foreach($k in 'Overview','Setup','Tools','Account'){
     $pane=New-Object CampusRoutePanel;$pane.BackColor=$C_BG;$pane.Visible=$false;$pane.AccessibleName=$routes[$k].Title
     $canvas.Controls.Add($pane);$script:routePanels[$k]=$pane
     $script:routeTitles[$k]=@{Kicker=(Add-AirLabel $pane $routes[$k].Kicker 9 $true);Title=(Add-AirLabel $pane $routes[$k].Title 24 $true);Subtitle=(Add-AirLabel $pane $routes[$k].Subtitle 10.5 $false)}
@@ -903,9 +968,9 @@ $tbUser.Add_TextChanged({Clear-AirFieldError});$tbPwd.Add_TextChanged({Clear-Air
 $form.KeyPreview=$true
 $form.Add_KeyDown({
     param($sender,$eventArgs)
-    if($eventArgs.Control -and $eventArgs.KeyCode -in @('D1','D2','D3')){
+    if($eventArgs.Control -and $eventArgs.KeyCode -in @('D1','D2','D3','D4')){
         $key=$eventArgs.KeyCode.ToString()
-        $to=@{D1='Overview';D2='Setup';D3='Tools'}
+        $to=@{D1='Overview';D2='Setup';D3='Tools';D4='Account'}
         Switch-AirPage $to[$key] 'Keyboard'
         $eventArgs.Handled=$true;$eventArgs.SuppressKeyPress=$true
     }
@@ -918,7 +983,7 @@ function Test-AirMotion {
 function Paint-AirNavigation {
     if(-not $script:airColors){return}
     $p=$script:airColors
-    foreach($key in @('Overview','Setup','Tools')){
+    foreach($key in @('Overview','Setup','Tools','Account')){
         $btn=$script:nav[$key];$chosen=$script:airPage -eq $key
         $btn.Selected=$chosen
         $btn.Text=$script:navLabels[$key]
@@ -943,7 +1008,7 @@ function Apply-AirTheme {
     $brand.BackColor=[System.Drawing.Color]::Transparent;$subtitle.BackColor=[System.Drawing.Color]::Transparent
     foreach($a in @($navSection,$railNote,$railFooter,$assistText)){$a.ForeColor=$p.Muted}
     $assistTitle.ForeColor=$p.Text
-    foreach($k in 'Overview','Setup','Tools'){$script:routePanels[$k].BackColor=$p.Bg;$t=$script:routeTitles[$k];$t.Kicker.ForeColor=$p.Muted;$t.Title.ForeColor=$p.Text;$t.Subtitle.ForeColor=$p.Muted}
+    foreach($k in 'Overview','Setup','Tools','Account'){$script:routePanels[$k].BackColor=$p.Bg;$t=$script:routeTitles[$k];$t.Kicker.ForeColor=$p.Muted;$t.Title.ForeColor=$p.Text;$t.Subtitle.ForeColor=$p.Muted}
     $assistCard.BackColor=$p.Card
     foreach($step in $assistRows){$step.Number.ForeColor=$p.Link;$step.Title.ForeColor=$p.Text}
     $assistPrivacy.ForeColor=$p.Muted;$statusExplanation.ForeColor=$p.Muted;$toolsDivider.BackColor=$p.Line;$logCaption.ForeColor=$p.Muted
@@ -970,6 +1035,13 @@ function Apply-AirTheme {
     $themeButton.AccessibleDescription=if($script:airTone -eq 'Contrast'){'当前使用 Windows 系统高对比度，外观设置暂停。'}else{'切换系统、浅色和深色。'}
     $rtb.BackColor=$p.Tint
     $rtb.ForeColor=$p.Text
+    foreach($card in @($accountCard,$payCard)){$card.Tone=$script:airTone;$card.BackColor=$p.Card;$card.Invalidate()}
+    foreach($m in $accountMetrics){$m.Tile.Tone=$script:airTone;$m.Tile.BackColor=$p.Tint;$m.Title.ForeColor=$p.Muted;$m.Value.ForeColor=$p.Text;$m.Tile.Invalidate()}
+    foreach($c in @($accountHeading,$accountCampusLabel,$payHeading)){$c.ForeColor=$p.Text}
+    foreach($c in @($accountSub,$accountExplain,$paySub,$payHint)){$c.ForeColor=$p.Muted}
+    $payWarning.ForeColor=$p.Caution;$payUrl.ForeColor=$p.Link;$accountCampus.BackColor=$p.Tint;$accountCampus.ForeColor=$p.Text
+    Set-AirStyleButton $accountPortal $p.Accent $p.OnAccent
+    foreach($c in @($accountLegacy,$payCopy,$payOpen)){Set-AirStyleButton $c $p.Tint $p.Link}
     Paint-AirNavigation;$navBar.SetSelection($script:nav[$script:airPage],$false)
 }
 function Set-AirHero($m){
@@ -981,7 +1053,7 @@ function Set-AirHero($m){
     $heroAction.Text=if($m.Configured){'管理连接'}else{'开始设置'}
 }
 function Switch-AirPage([string]$name,[string]$source='Nav'){
-    if($name -notin @('Overview','Setup','Tools') -or $form.IsDisposed){return}
+    if($name -notin @('Overview','Setup','Tools','Account') -or $form.IsDisposed){return}
     if(-not $btnInstall.Enabled -and $name -ne $script:airPage){return}
     if($script:airPage -eq $name){return}
     # Finish native content motion before reflow. Keep the current capsule location so rapid
@@ -993,6 +1065,7 @@ function Switch-AirPage([string]$name,[string]$source='Nav'){
     $motion=Test-AirMotion
     $viewport.BeginSwap($motion)
     $script:airPage=$name;$viewport.ScrollToTop();$form.AcceptButton=$null
+    if($name -eq 'Account' -and -not $script:accountCampusVisited){$script:accountCampusVisited=$true;if($cbCampus.SelectedIndex -in @(0,1)){$accountCampus.SelectedIndex=$cbCampus.SelectedIndex}}
     $script:routeLayout=$true
     try{Apply-AirRoute;Paint-AirNavigation}finally{$script:routeLayout=$false;$viewport.CompleteLayout($motion)}
     if($form.Visible -and $source -eq 'Keyboard'){[void]$script:nav[$name].Focus()}
@@ -1054,14 +1127,16 @@ function Fit-Window {
             $brandMark.SetBounds((S 23),(S 23),(S 43),(S 43))
             $brand.SetBounds((S 77),(S 24),(S 124),(S 28))
             $subtitle.SetBounds((S 77),(S 51),(S 112),(S 16))
-            $navSection.Visible=$true;$navSection.SetBounds((S 25),(S 102),(S 162),(S 21))
-            $navBar.Compact=$false;$navBar.SetBounds((S 13),(S 130),($rail-(S 26)),(S 160))
-            $i=0;foreach($k in 'Overview','Setup','Tools'){$b=$script:nav[$k];$b.Leading=$true;$b.Stacked=$false;$b.Font=$navWideFont;$b.Glyph=$k;$b.SetBounds(0,($i*(S 52)),$navBar.Width,(S 45));$i++}
-            $themeButton.SetBounds((S 16),([Math]::Max((S 307),$fullH-(S 92))),($rail-(S 32)),(S 39))
+            $short=$fullH -lt (S 470);$navTop=if($short){S 80}else{S 130};$navStep=if($short){S 42}else{S 52};$navH=if($short){S 38}else{S 45}
+            $navSection.Visible=-not $short;$navSection.SetBounds((S 25),(S 102),(S 162),(S 21))
+            $navBar.Compact=$false;$navBar.SetBounds((S 13),$navTop,($rail-(S 26)),(4*$navStep))
+            $i=0;foreach($k in 'Overview','Setup','Tools','Account'){$b=$script:nav[$k];$b.Leading=$true;$b.Stacked=$false;$b.Font=$navWideFont;$b.Glyph=$k;$b.SetBounds(0,($i*$navStep),$navBar.Width,$navH);$i++}
+            $themeY=if($short){$fullH-(S 49)}else{[Math]::Max(($navBar.Bottom+(S 8)),$fullH-(S 92))}
+            $themeButton.SetBounds((S 16),$themeY,($rail-(S 32)),(S 39))
             $themeButton.Leading=$true;$themeButton.Glyph=if($script:airTone -eq 'Contrast'){''}else{'Moon'}
-            $railFooter.Visible=$fullH -ge (S 425)
+            $railFooter.Visible=$fullH -ge (S 470)
             $railFooter.SetBounds((S 25),($fullH-(S 45)),($rail-(S 50)),(S 32))
-            $railNote.Visible=$fullH -ge (S 530)
+            $railNote.Visible=$fullH -ge (S 595)
             $railNote.SetBounds((S 26),($fullH-(S 180)),($rail-(S 48)),(S 58))
         }else{
             # Compact Windows keeps the exact same left navigation order. Only its
@@ -1069,20 +1144,22 @@ function Fit-Window {
             $brand.Visible=$false;$subtitle.Visible=$false
             $brandMark.SetBounds(([int](($rail-(S 43))/2)),(S 18),(S 43),(S 43))
             $navSection.Visible=$false;$railFooter.Visible=$false;$railNote.Visible=$false
-            $navBar.Compact=$false;$navBar.SetBounds((S 5),(S 82),($rail-(S 10)),(S 190))
-            $i=0;foreach($k in 'Overview','Setup','Tools'){
+            $short=$fullH -lt (S 420);$navTop=if($short){S 65}else{S 82};$navStep=if($short){S 48}else{S 63};$navH=if($short){S 44}else{S 57}
+            $navBar.Compact=$false;$navBar.SetBounds((S 5),$navTop,($rail-(S 10)),(4*$navStep))
+            $i=0;foreach($k in 'Overview','Setup','Tools','Account'){
                 $b=$script:nav[$k];$b.Leading=$false;$b.Stacked=$true;$b.Font=$navCompactFont;$b.Glyph=$k
-                $b.SetBounds(0,($i*(S 63)),$navBar.Width,(S 57));$i++
+                $b.SetBounds(0,($i*$navStep),$navBar.Width,$navH);$i++
             }
-            $themeButton.SetBounds((S 5),([Math]::Max((S 281),$fullH-(S 63))),($rail-(S 10)),(S 54))
+            $themeH=if($short){S 44}else{S 54};$themeY=[Math]::Max(($navBar.Bottom+(S 5)),($fullH-$themeH-(S 8)))
+            $themeButton.SetBounds((S 5),$themeY,($rail-(S 10)),$themeH)
             $themeButton.Leading=$false;$themeButton.Stacked=$true;$themeButton.Font=$navCompactFont;$themeButton.Glyph=if($script:airTone -eq 'Contrast'){''}else{'Moon'}
         }
         if($wide){$themeButton.Stacked=$false;$themeButton.Font=$navWideFont}
         $themeButton.Text=if($script:airTone -eq 'Contrast'){if($wide){'高对比度'}else{'高对比'}}elseif($wide){'外观：'+@{System='系统';Light='浅色';Dark='深色'}[$script:appearance]}else{@{System='系统';Light='浅色';Dark='深色'}[$script:appearance]}
 
         $sideAssist=$wide -and $cw -ge (S 660)
-        foreach($k in 'Overview','Setup','Tools'){$t=$script:routeTitles[$k];$t.Kicker.SetBounds($left,(S 14),$cw,(S 20));$t.Title.SetBounds($left,(S 35),$cw,(S 45));$t.Subtitle.SetBounds($left,(S 81),$cw,($(if($wide){S 25}else{S 35})))}
-        # Layout all three pages before a route change. The next page is already
+        foreach($k in 'Overview','Setup','Tools','Account'){$t=$script:routeTitles[$k];$t.Kicker.SetBounds($left,(S 14),$cw,(S 20));$t.Title.SetBounds($left,(S 35),$cw,(S 45));$t.Subtitle.SetBounds($left,(S 81),$cw,($(if($wide){S 25}else{S 35})))}
+        # Layout all four pages before a route change. The next page is already
         # sized; a click only exchanges visibility, title and scroll extent.
         $pageTop=if($wide){S 117}else{S 123}
         $y=$pageTop; $bottomPad=if($wide){S 22}else{$pad}
@@ -1173,7 +1250,29 @@ function Fit-Window {
         }
         foreach($c in @($heroAction,$btnInstall,$btnRefresh,$btnCopy,$btnExport,$btnPause,$btnHelp,$btnUninstall,$chipDaemon,$chipNet,$metricA,$metricB,$tbUser.Parent,$tbPwd.Parent,$rtb)){Set-RoundRegion $c (S 12)}
         $routeHeights['Tools']=$y+$bottomPad
-        foreach($k in 'Overview','Setup','Tools'){$script:routePanels[$k].SetBounds(0,0,$width,[Math]::Max($routeHeights[$k],$viewport.Height))}
+        $y=$pageTop
+        $sidePay=$wide -and $cw -ge (S 640)
+        $aw=if($sidePay){[int]($cw*.56)-(S 8)}else{$cw}
+        $pw=if($sidePay){$cw-$aw-(S 16)}else{$cw}
+        $ai=$aw-2*$inset;$pi=$pw-2*$inset
+        $accountCard.SetBounds($left,$y,$aw,(S 443))
+        $accountHeading.SetBounds($inset,(S 12),$ai,(S 34));$accountSub.SetBounds($inset,(S 48),$ai,(S 40))
+        $accountCampusLabel.SetBounds($inset,(S 92),$ai,(S 23));$accountCampus.SetBounds($inset,(S 117),$ai,(S 34))
+        $tileW=[int](($ai-(S 12))/2)
+        for($j=0;$j -lt $accountMetrics.Count;$j++){
+            $m=$accountMetrics[$j];$col=$j%2;$row=[int][Math]::Floor($j/2)
+            $m.Tile.SetBounds(($inset+$col*($tileW+(S 12))),((S 166)+$row*(S 66)),$tileW,(S 58))
+            $m.Title.SetBounds((S 12),(S 5),($tileW-(S 22)),(S 21));$m.Value.SetBounds((S 12),(S 26),($tileW-(S 22)),(S 27))
+        }
+        $accountPortal.SetBounds($inset,(S 302),$ai,(S 40));$accountExplain.SetBounds($inset,(S 350),$ai,(S 45));$accountLegacy.SetBounds($inset,(S 400),$ai,(S 33))
+        $py=if($sidePay){$y}else{$y+(S 457)};$px=if($sidePay){$left+$aw+(S 16)}else{$left}
+        $payCard.SetBounds($px,$py,$pw,(S 492))
+        $payHeading.SetBounds($inset,(S 12),$pi,(S 34));$paySub.SetBounds($inset,(S 48),$pi,(S 38))
+        $qrSize=[Math]::Min((S 158),$pi);$payQr.SetBounds(([int](($pw-$qrSize)/2)),(S 88),$qrSize,$qrSize)
+        $payUrl.SetBounds($inset,(S 254),$pi,(S 38));$payWarning.SetBounds($inset,(S 294),$pi,(S 54))
+        $payCopy.SetBounds($inset,(S 353),$pi,(S 38));$payOpen.SetBounds($inset,(S 397),$pi,(S 38));$payHint.SetBounds($inset,(S 442),$pi,(S 45))
+        $routeHeights['Account']=$py+(S 492)+$bottomPad
+        foreach($k in 'Overview','Setup','Tools','Account'){$script:routePanels[$k].SetBounds(0,0,$width,[Math]::Max($routeHeights[$k],$viewport.Height))}
         $script:routeHeights=$routeHeights;$script:routeWidth=$width;$script:routeScrollStep=S 20
         Apply-AirRoute
         if(-not $script:routeLayout){
@@ -1851,7 +1950,9 @@ if ($offlineSmoke) {
             $focusPt=$viewport.PointToClient($tbPwd.PointToScreen([System.Drawing.Point]::Empty))
             Assert-Smoke ($tbPwd.Focused -and $focusPt.Y -ge 0 -and ($focusPt.Y+$tbPwd.Height) -le $viewport.Height) 'Scaled password focus hidden'
             Switch-AirPage 'Tools' 'Keyboard';Wait-AirSettled;Assert-VisibleRoute $toolsCard $toolsTitle;Save-UiRender 'scale-tools.png'
-            @{AppliedScale=$script:DPI;SimulatedScale=$true;ActualWindowsGui=$true;VisibleRoutes=3;PasswordFocusVisible=$true;NoHorizontalScroll=$true;CaptureModes=$captureModes}|ConvertTo-Json|Set-Content -LiteralPath (Join-Path $OfflineSmokeOutput 'scale-smoke.json') -Encoding UTF8
+            Switch-AirPage 'Account' 'Keyboard';Wait-AirSettled;Assert-VisibleRoute $accountCard $accountHeading;Save-UiRender 'scale-account.png'
+            $viewport.MoveBy($payCard.Top-(S 12));Assert-Smoke ($payQr.Visible -and ($viewport.PointToClient($payQr.PointToScreen([System.Drawing.Point]::Empty))).Y -ge 0) 'Scaled QR hidden';Save-UiRender 'scale-account-recharge.png'
+            @{AppliedScale=$script:DPI;SimulatedScale=$true;ActualWindowsGui=$true;VisibleRoutes=4;PasswordFocusVisible=$true;NoHorizontalScroll=$true;CaptureModes=$captureModes}|ConvertTo-Json|Set-Content -LiteralPath (Join-Path $OfflineSmokeOutput 'scale-smoke.json') -Encoding UTF8
             $form.Close();exit 0
         }
         # CI-only actual frame recorder. It reads the real foreground client rectangle
@@ -2008,6 +2109,20 @@ public sealed class CampusDesktopRecorder : IDisposable {
         Save-UiRender 'client-dark.png'
         $script:nav['Setup'].PerformClick();Wait-AirSettled;Assert-Smoke ($script:fieldHints['上网账号'].ForeColor -eq $script:airColors.Muted) 'Dark input hint contrast not applied';Save-UiRender 'client-dark-settings.png'
         $script:nav['Tools'].PerformClick();Wait-AirSettled;Save-UiRender 'client-dark-tools.png'
+        $script:nav['Account'].PerformClick();Wait-AirSettled;Assert-VisibleRoute $accountCard $accountHeading
+        Assert-Smoke ($accountMetrics.Count -eq 4 -and $accountPortal.TextFits -and $payCopy.TextFits -and $payOpen.TextFits -and $payCard.Visible -and $payQr.Image.Width -eq 444 -and $script:nav['Account'].Selected) 'Account layout or QR missing'
+        Assert-Smoke ($script:accountLinks.Account -ceq 'https://ylwf.ynnubs.com/Self/login/?302=LI' -and $payUrl.Text -ceq 'http://ylwf.ynnubs.com/WebPay' -and $accountLegacy.Visible) 'Yanglin official entry mismatch'
+        Save-UiRender 'client-dark-account.png'
+        $accountCampus.SelectedIndex=1
+        Assert-Smoke ($script:accountLinks.Account -ceq 'https://hywf.ynnubs.com/Self/login/?302=LI' -and $payUrl.Text -ceq 'http://hywf.ynnubs.com/WebPay' -and -not $accountLegacy.Visible -and $payQr.Image -eq $script:accountImages['Haiyuan']) 'Haiyuan entry/QR mismatch'
+        $payCopy.PerformClick()
+        Assert-Smoke ([System.Windows.Forms.Clipboard]::GetText() -ceq 'http://hywf.ynnubs.com/WebPay') 'Native recharge copy did not match selected campus URL'
+        [System.Windows.Forms.Clipboard]::Clear();Set-OperationFeedback ''
+        Open-OfficialAccountLink 'Recharge';Open-OfficialAccountLink 'Account' # offline smoke never opens browser
+        $accountCampus.SelectedIndex=0
+        $script:appearance='Light';Apply-AirTheme;Fit-Window;Wait-AirSettled;Save-UiRender 'client-account.png'
+        $script:appearance='Dark';Apply-AirTheme;Fit-Window;Wait-AirSettled
+
 
         # Resize while the real page timer is active: layout settles without rebuilding fields.
         $script:nav['Overview'].PerformClick()
@@ -2018,7 +2133,7 @@ public sealed class CampusDesktopRecorder : IDisposable {
         $navCenter=$form.PointToClient($navBar.PointToScreen([System.Drawing.Point]::new(12,10)))
         Assert-Smoke ($form.GetChildAtPoint($navCenter) -eq $header) 'Viewport occluded compact navigation'
         Save-UiRender 'client-compact.png'
-        Assert-Smoke ($viewport.NeedsScroll -and $themeButton.TextFits -and $script:nav['Overview'].TextFits -and $script:nav['Setup'].TextFits -and $script:nav['Tools'].TextFits) ('Compact navigation unavailable: scroll='+$viewport.NeedsScroll+' theme='+$themeButton.TextFits+' overview='+$script:nav['Overview'].TextFits+' setup='+$script:nav['Setup'].TextFits+' tools='+$script:nav['Tools'].TextFits+' rail='+$header.Width)
+        Assert-Smoke ($viewport.NeedsScroll -and $themeButton.TextFits -and $script:nav['Overview'].TextFits -and $script:nav['Setup'].TextFits -and $script:nav['Tools'].TextFits -and $script:nav['Account'].TextFits -and $navBar.Bottom -lt $themeButton.Top) ('Compact navigation unavailable: scroll='+$viewport.NeedsScroll+' theme='+$themeButton.TextFits+' overview='+$script:nav['Overview'].TextFits+' setup='+$script:nav['Setup'].TextFits+' tools='+$script:nav['Tools'].TextFits+' rail='+$header.Width)
         [void]$script:nav['Overview'].Focus()
         $viewport.MoveBy((S 80));Assert-Smoke ($viewport.ScrollOffset -gt 0 -and $canvas.Top -lt 0) 'Vertical scroll does not move content'
         $scroll=$viewport.ScrollOffset;Fit-Window
@@ -2043,6 +2158,17 @@ public sealed class CampusDesktopRecorder : IDisposable {
         Switch-AirPage 'Tools' 'Keyboard';Wait-AirSettled
         Assert-Smoke (-not $navBar.TransitionActive -and -not $viewport.TransitionActive -and $navBar.TransitionStarts -eq $beforePill -and $viewport.TransitionStarts -eq $beforePage) 'Reduced motion did not suppress page transition'
         Assert-VisibleRoute $toolsCard $toolsTitle;Save-UiRender 'client-compact-tools.png'
+        Switch-AirPage 'Account' 'Keyboard';Wait-AirSettled;Assert-VisibleRoute $accountCard $accountHeading;Save-UiRender 'client-compact-account.png'
+        $viewport.MoveBy($payCard.Top-(S 12));Wait-AirSettled
+        $qrPt=$viewport.PointToClient($payQr.PointToScreen([System.Drawing.Point]::Empty))
+        Assert-Smoke ($payQr.Visible -and $qrPt.Y -ge 0 -and ($qrPt.Y+$payQr.Height) -le $viewport.Height -and -not $viewport.HorizontalScroll.Visible) 'Compact QR not fully visible in scroll viewport'
+        Save-UiRender 'client-compact-recharge.png'
+        $form.ClientSize=[System.Drawing.Size]::new((S 435),(S 380));Fit-Window;Wait-AirSettled
+        Assert-VisibleRoute $accountCard $accountHeading
+        Assert-Smoke ($navBar.Bottom -lt $themeButton.Top -and $themeButton.Bottom -le $header.Height -and $script:nav['Account'].TextFits) 'Short-window four-item rail overlaps theme'
+        Save-UiRender 'client-short-account.png'
+        $form.ClientSize=[System.Drawing.Size]::new((S 485),(S 575));Fit-Window;Wait-AirSettled
+
         $contrast=Get-AirPalette 'Contrast'
         Assert-Smoke ($contrast.Text -eq [System.Drawing.SystemColors]::WindowText) 'System color fallback'
         Assert-Smoke ($script:brandLoaded -and $null -ne [CampusSignalSurface]::Brand -and $form.Icon.Width -gt 0) 'Brand assets not loaded'
@@ -2051,6 +2177,7 @@ public sealed class CampusDesktopRecorder : IDisposable {
         Switch-AirPage 'Setup' 'Keyboard';Wait-AirSettled
         Assert-Smoke ($script:airTone -eq 'Contrast' -and $btnInstall.Contrast -and $heroTitle.ForeColor -eq [System.Drawing.SystemColors]::WindowText -and $themeButton.Text -like '高对比*' -and $script:nav['Setup'].Selected -and $navBar.TransitionStarts -eq $beforePill -and $viewport.TransitionStarts -eq $beforePage) 'High contrast or reduced motion fallback inaccurate'
         Save-UiRender 'client-contrast.png'
+        Switch-AirPage 'Account' 'Keyboard';Wait-AirSettled;Assert-VisibleRoute $accountCard $accountHeading;Save-UiRender 'client-contrast-account.png'
         $script:forceContrast=$false;Apply-AirTheme;Fit-Window
         Start-Progress
         $fixture=Invoke-CampusPassiveWork 'fixture'
@@ -2059,7 +2186,7 @@ public sealed class CampusDesktopRecorder : IDisposable {
         Assert-Smoke (-not $form.IsDisposed) 'Busy form allowed closing'
         Stop-Progress
         Set-OperationFeedback ''
-        @{CaptureModes=$captureModes;GuiVisible=$true;WideLayout=$true;CompactLayout=$true;Overview=$true;Settings=$true;Diagnostics=$true;ThemeSwitch=$true;SystemContrastPalette=$true;HighContrastRendered=$true;KeyboardFocusReveal=$true;BusyCloseGuarded=$true;BackgroundWorker=$true;BrandLoaded=$true;AllStatusLabelsFit=$true;CustomPortal=$true;PasswordToggle=$true;LocalDiagnostics=$true;VisibleRoutes=$true;LeftNavigationAllSizes=$true;MotionStarted=$true;MotionSettled=$true;RapidNavigationDraftPreserved=$true;ReducedMotion=$true;ResizeAndThemeInterruptions=$true;MotionFrameCount=$frames.Count;NetworkAccess=$false;TaskRegistration=$false} |
+        @{CaptureModes=$captureModes;GuiVisible=$true;WideLayout=$true;CompactLayout=$true;Overview=$true;Settings=$true;Diagnostics=$true;AccountCenter=$true;ExactCampusRechargeCopy=$true;OfficialOnly=$true;ThemeSwitch=$true;SystemContrastPalette=$true;HighContrastRendered=$true;KeyboardFocusReveal=$true;BusyCloseGuarded=$true;BackgroundWorker=$true;BrandLoaded=$true;AllStatusLabelsFit=$true;CustomPortal=$true;PasswordToggle=$true;LocalDiagnostics=$true;VisibleRoutes=$true;LeftNavigationAllSizes=$true;MotionStarted=$true;MotionSettled=$true;RapidNavigationDraftPreserved=$true;ReducedMotion=$true;ResizeAndThemeInterruptions=$true;MotionFrameCount=$frames.Count;NetworkAccess=$false;TaskRegistration=$false} |
             ConvertTo-Json | Set-Content -LiteralPath (Join-Path $OfflineSmokeOutput 'ui-smoke.json') -Encoding UTF8
 
         $form.Close()

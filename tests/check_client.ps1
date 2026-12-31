@@ -10,6 +10,12 @@ function Assert-Throws([scriptblock]$action,[string]$msg){
     try{&$action|Out-Null}catch{$failed=$true}
     Assert-True $failed $msg
 }
+$yl=Get-CampusOfficialAccountLinks 'Yanglin';$hy=Get-CampusOfficialAccountLinks 'Haiyuan'
+Assert-True ($yl.Account -ceq 'https://ylwf.ynnubs.com/Self/login/?302=LI' -and $yl.Recharge -ceq 'http://ylwf.ynnubs.com/WebPay' -and $yl.Legacy -ceq 'http://ylwf.ynnubs.com/Self/dashboard') 'Yanglin official account links changed'
+Assert-True ($hy.Account -ceq 'https://hywf.ynnubs.com/Self/login/?302=LI' -and $hy.Recharge -ceq 'http://hywf.ynnubs.com/WebPay' -and -not $hy.Legacy) 'Haiyuan official account links changed'
+Assert-True ($null -eq (Get-CampusOfficialAccountLinks 'https://unknown.example.invalid/')) 'Unrecognized account center host accepted'
+Assert-True ((Get-FileHash -Algorithm SHA256 (Join-Path $repo ('src\'+$yl.Qr))).Hash -ieq '03abfb2e0e79d050adb8cee6959e52c98d0eaa34e116cff095d5690101066fba') 'Yanglin QR does not match independently decoded source'
+Assert-True ((Get-FileHash -Algorithm SHA256 (Join-Path $repo ('src\'+$hy.Qr))).Hash -ieq 'c69aabfe0c2c64e6d6ab15c251b026cebf4854261fdd154d6169324d959898a0') 'Haiyuan QR does not match independently decoded source'
 Assert-True (Get-CampusInputValidation 'test-user' 'test-pass' '' ).Valid 'blank optional portal rejected'
 Assert-True (Get-CampusInputValidation 'test-user' 'test-pass' '127.0.0.1/0.htm' -RequirePortal).Valid 'HTTP portal shorthand rejected'
 Assert-True (-not (Get-CampusInputValidation '' 'test-pass' '').Valid) 'blank username accepted'

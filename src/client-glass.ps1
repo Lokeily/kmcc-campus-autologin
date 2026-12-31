@@ -171,6 +171,12 @@ public static class CampusPaint {
                     }break;
                 case "Tools":
                     g.DrawRectangle(p,3,4,18,16);g.DrawLines(p,new PointF[]{new PointF(6,13),new PointF(9,13),new PointF(11,9),new PointF(14,16),new PointF(16,12),new PointF(18,12)});break;
+                case "Account":
+                    g.DrawEllipse(p,8,3,8,8);g.DrawArc(p,4,12,16,11,180,180);break;
+                case "External":
+                    g.DrawLine(p,13,3,21,3);g.DrawLine(p,21,3,21,11);g.DrawLine(p,21,3,10,14);g.DrawLines(p,new PointF[]{new PointF(10,5),new PointF(4,5),new PointF(4,20),new PointF(19,20),new PointF(19,14)});break;
+                case "Copy":
+                    g.DrawRectangle(p,8,8,12,13);g.DrawLines(p,new PointF[]{new PointF(16,5),new PointF(4,5),new PointF(4,17),new PointF(6,17)});break;
                 case "Refresh":
                     g.DrawArc(p,4,4,16,16,45,295);g.DrawLines(p,new PointF[]{new PointF(19,4),new PointF(19,10),new PointF(13,10)});break;
                 case "Arrow":

@@ -46,6 +46,8 @@ class BuildTests(unittest.TestCase):
                 self.assertIn("campus-autologin.ps1", names)
                 self.assertIn("brand.png", names)
                 self.assertIn("brand.ico", names)
+                self.assertIn("webpay_yanglin.png", names)
+                self.assertIn("webpay_haiyuan.png", names)
                 cfg = json.loads(inner.read("config.json"))
                 self.assertEqual([cfg[key] for key in ("Account", "Password", "PortalUrl")], ["", "", ""])
                 for name in names - {"config.json"}:
