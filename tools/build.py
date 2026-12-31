@@ -41,7 +41,7 @@ CORE = [
     'setup-task.ps1',
     'uninstall.ps1',
     'elevate.ps1', 'install-admin.bat',
-    'ui-wizard.ps1', 'toast.ps1', 'security-helpers.ps1', 'client-helpers.ps1', 'client-glass.ps1', 'brand.png', 'brand.ico', 'notification-helpers.ps1',
+    'ui-wizard.ps1', 'toast.ps1', 'security-helpers.ps1', 'client-helpers.ps1', 'client-glass.ps1', 'brand.png', 'brand.ico', 'notification-helpers.ps1', 'webpay_yanglin.png', 'webpay_haiyuan.png',
     u'使用说明.txt',
 ]
 
