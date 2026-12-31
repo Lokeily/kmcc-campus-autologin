@@ -93,6 +93,12 @@ jobs:
           if (-not $result.GuiVisible -or -not $result.WideLayout -or -not $result.CompactLayout -or -not $result.ThemeSwitch -or -not $result.Diagnostics -or -not $result.Settings -or $result.NetworkAccess -or $result.TaskRegistration) {
             throw 'GUI validation evidence incomplete'
           }
+      - name: Launch EXE through its normal entry in a disposable Windows profile
+        shell: powershell
+        run: |
+          $out = Join-Path $env:RUNNER_TEMP 'kmcc-preview-output'
+          $package = Get-ChildItem -LiteralPath $out -Filter '*.exe' | Select-Object -First 1
+          ./tests/check_gui_entry.ps1 -PackagePath $package.FullName -OutputDir (Join-Path $out 'ui-smoke')
       - name: Store verified preview installer and actual WinForms renders
         uses: actions/upload-artifact@v4
         with:
