@@ -40,11 +40,12 @@ sealed class CampusPageVeil : Form {
 }
 public sealed class CampusViewport : Panel {
     [DllImport("user32.dll")]static extern bool RedrawWindow(IntPtr window,IntPtr rect,IntPtr region,uint flags);
+    [DllImport("user32.dll",CharSet=CharSet.Unicode)]static extern IntPtr SendMessageW(IntPtr hwnd,uint msg,IntPtr wParam,IntPtr lParam);
     [DllImport("dwmapi.dll")]static extern int DwmFlush();
     readonly VScrollBar rail=new VScrollBar();
     readonly Timer motion=new Timer();
     readonly System.Diagnostics.Stopwatch watch=new System.Diagnostics.Stopwatch();
-    Panel sheet;CampusPageVeil veil;int contentHeight,alpha;double motionMs,lastTick;bool disposing,swapping;
+    Panel sheet;CampusPageVeil veil;int contentHeight,alpha;double motionMs,lastTick;bool disposing,swapping,redrawHeld;
     public bool NeedsScroll{get{return contentHeight>ClientSize.Height;}}
     public int ScrollOffset{get{return rail.Value;}}
     public int TransitionAlpha{get{return alpha;}}
@@ -71,23 +72,36 @@ public sealed class CampusViewport : Panel {
     void Place(){if(sheet!=null&&!sheet.IsDisposed)sheet.Location=new Point(0,-rail.Value);}
     public void BeginSwap(){
         FinishTransition();swapping=true;
-        var owner=FindForm();
-        if(Visible&&owner!=null&&owner.Visible){
-            try{
-                if(veil==null||veil.IsDisposed)veil=new CampusPageVeil();
-                veil.BackColor=BackColor;veil.Bounds=RectangleToScreen(ClientRectangle);veil.Opacity=1;
-                if(!veil.Visible)veil.Show(owner);
-                PaintNow(veil);
-            }catch{if(veil!=null&&!veil.IsDisposed)veil.Hide();}
+        // Keep the already painted native page on screen during the small route swap.
+        // Do not cover it with an empty/full-opacity window or take a bitmap of edit fields.
+        if(sheet!=null&&sheet.IsHandleCreated&&sheet.Visible){
+            SendMessageW(sheet.Handle,0x000B,IntPtr.Zero,IntPtr.Zero);redrawHeld=true;
         }
-        if(sheet!=null)sheet.Visible=false;
     }
-    public void CompleteLayout(){
-        if(sheet!=null){Place();sheet.Visible=true;PaintNow(sheet);}
-        PaintNow(this);
-        // As soon as the ready native page is painted, make it visible.
-        if(SwapCovered)veil.Opacity=120/255.0;
-        FlushComposition();swapping=false;
+    public void CompleteLayout(bool enabled){
+        try{
+            if(sheet!=null){
+                Place();
+                if(redrawHeld&&sheet.IsHandleCreated){SendMessageW(sheet.Handle,0x000B,new IntPtr(1),IntPtr.Zero);redrawHeld=false;}
+                PaintNow(sheet);
+            }
+            PaintNow(this);
+            // The incoming native content is already visible before the subtle color wash.
+            // This prevents a full-viewport blank, even on a slower Windows host.
+            var owner=FindForm();
+            if(enabled&&Visible&&owner!=null&&owner.Visible){
+                try{
+                    if(veil==null||veil.IsDisposed)veil=new CampusPageVeil();
+                    veil.BackColor=BackColor;veil.Bounds=RectangleToScreen(ClientRectangle);veil.Opacity=120/255.0;
+                    if(!veil.Visible)veil.Show(owner);
+                    PaintNow(veil);
+                }catch{if(veil!=null&&!veil.IsDisposed)veil.Hide();}
+            }
+            FlushComposition();
+        }finally{
+            if(redrawHeld){if(sheet!=null&&sheet.IsHandleCreated)SendMessageW(sheet.Handle,0x000B,new IntPtr(1),IntPtr.Zero);redrawHeld=false;}
+            swapping=false;
+        }
     }
     public void BeginTransition(bool enabled){
         if(!enabled||disposing||!Visible||!SwapCovered){FinishTransition();return;}

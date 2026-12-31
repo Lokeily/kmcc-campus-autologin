@@ -974,13 +974,13 @@ function Switch-AirPage([string]$name,[string]$source='Nav'){
     if($script:airPage -eq 'Setup' -and $name -ne 'Setup'){
         $tbPwd.UseSystemPasswordChar=$true;$script:passwordToggle.Text='显示'
     }
+    $motion=Test-AirMotion
     $viewport.BeginSwap()
     $script:airPage=$name;$viewport.ScrollToTop();$form.AcceptButton=$null
     $script:routeLayout=$true
-    try{Apply-AirRoute;Paint-AirNavigation}finally{$script:routeLayout=$false;$viewport.CompleteLayout()}
+    try{Apply-AirRoute;Paint-AirNavigation}finally{$script:routeLayout=$false;$viewport.CompleteLayout($motion)}
     if($form.Visible -and $source -eq 'Keyboard'){[void]$script:nav[$name].Focus()}
     elseif($form.Visible -and $source -eq 'Entry' -and $name -eq 'Setup'){[void]$cbCampus.Focus()}
-    $motion=Test-AirMotion
     $navBar.SetSelection($script:nav[$name],$motion)
     $viewport.BeginTransition($motion)
 }
