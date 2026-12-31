@@ -8,6 +8,41 @@ using System.Drawing.Drawing2D;
 using System.Windows.Forms;
 using System.Runtime.InteropServices;
 
+// WinForms AutoScroll can retain the old wide canvas extent after a resize and
+// create a bogus horizontal scrollbar. This viewport owns exactly one native rail.
+public sealed class CampusViewport : Panel {
+    readonly VScrollBar rail = new VScrollBar();
+    Panel sheet; int contentHeight;
+    public bool NeedsScroll { get { return contentHeight>ClientSize.Height; } }
+    public int ScrollOffset { get { return rail.Value; } }
+    public CampusViewport() {
+        AutoScroll=false; rail.Dock=DockStyle.Right; rail.TabStop=true;
+        rail.AccessibleName="页面垂直滚动";rail.Visible=false;Controls.Add(rail);
+        rail.ValueChanged+=delegate{if(sheet!=null)sheet.Location=new Point(0,-rail.Value);};
+    }
+    public void Bind(Panel panel) {sheet=panel;Controls.Add(panel);rail.BringToFront();}
+    public void SetExtent(int w,int h,int step) {
+        if(sheet==null)return;int page=Math.Max(1,ClientSize.Height);
+        contentHeight=Math.Max(1,h); int target=Math.Min(rail.Value,Math.Max(0,h-page));
+        rail.Maximum=Math.Max(0,h-1);rail.LargeChange=page;rail.SmallChange=Math.Max(1,step);
+        rail.Visible=NeedsScroll;rail.Value=target;
+        sheet.SetBounds(0,-target,Math.Max(1,w),contentHeight);rail.BringToFront();
+    }
+    public void ScrollToTop(){ rail.Value=0;if(sheet!=null)sheet.Location=Point.Empty; }
+    public void MoveBy(int amount){rail.Value=Math.Max(0,Math.Min(Math.Max(0,contentHeight-ClientSize.Height),rail.Value+amount));}
+    protected override void OnMouseWheel(MouseEventArgs e){
+        base.OnMouseWheel(e); if(NeedsScroll && e.Delta!=0) MoveBy(-Math.Sign(e.Delta)*rail.SmallChange*3);
+    }
+    public void TrackKeyboard(Control c){
+        foreach(Control x in c.Controls)TrackKeyboard(x);
+        if(c.TabStop)c.Enter+=delegate {
+            if(!NeedsScroll||!c.Visible||sheet==null)return;
+            Point pt=PointToClient(c.PointToScreen(Point.Empty));
+            if(pt.Y<0)MoveBy(pt.Y-4);
+            else if(pt.Y+c.Height>ClientSize.Height)MoveBy(pt.Y+c.Height-ClientSize.Height+4);
+        };
+    }
+}
 public sealed class CampusSignalSurface : Panel {
     [DllImport("user32.dll")]
     public static extern IntPtr GetForegroundWindow();

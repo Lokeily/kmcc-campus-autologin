@@ -318,12 +318,13 @@ $header.Controls.Add($brand)
 $subtitle=New-UiLabel '连接控制台  /  昆明城市学院 · Windows' 10 $false ([System.Drawing.Color]::FromArgb(178,211,246))
 $subtitle.SetBounds((S 26),(S 52),(S 405),(S 28))
 $header.Controls.Add($subtitle)
-$viewport=New-Object System.Windows.Forms.Panel
-$viewport.Dock='Fill'; $viewport.AutoScroll=$true; $viewport.BackColor=$C_BG
+. (Join-Path $PSScriptRoot 'client-glass.ps1')
+$viewport=New-Object CampusViewport
+$viewport.Dock='Fill'; $viewport.BackColor=$C_BG
 $form.Controls.Add($viewport); $form.Controls.Add($header)
 $canvas=New-Object System.Windows.Forms.Panel
 $canvas.BackColor=$C_BG
-$viewport.Controls.Add($canvas)
+$viewport.Bind($canvas)
 $configCard=New-Object System.Windows.Forms.Panel
 $configCard.BackColor=[System.Drawing.Color]::White
 $statusCard=New-Object System.Windows.Forms.Panel
@@ -787,7 +788,6 @@ $btnHelp.Add_Click({
 })
 
 # The app is arranged by intent: observe, configure, diagnose.
-. (Join-Path $PSScriptRoot 'client-glass.ps1')
 $script:airPage='Overview';$script:appearance='System'
 $appearanceFile=Join-Path $InstallDir 'appearance.json'
 if(-not $offlineSmoke){
@@ -898,11 +898,11 @@ function Switch-AirPage([string]$name){
     if(-not $btnInstall.Enabled -and $name -ne $script:airPage){return}
     $changing=$script:airPage -ne $name
     $script:airPage=$name
-    $viewport.AutoScrollPosition=[System.Drawing.Point]::Empty
+    $viewport.ScrollToTop()
     $form.AcceptButton=if($name -eq 'Setup'){$btnInstall}else{$null}
     Paint-AirNavigation;Fit-Window
     if($form.Visible -and $changing){[void]$script:nav[$name].Focus()}
-    $viewport.AutoScrollPosition=[System.Drawing.Point]::Empty
+    $viewport.ScrollToTop()
 }
 function Fit-Window {
     if($form.IsDisposed -or $script:layoutBusy){return}
@@ -981,9 +981,8 @@ function Fit-Window {
         }
         foreach($c in @($configCard,$statusCard,$toolsCard)){Set-RoundRegion $c (S 26)}
         foreach($c in @($heroAction,$btnInstall,$btnRefresh,$btnCopy,$btnExport,$btnPause,$btnHelp,$btnUninstall,$chipDaemon,$chipNet,$metricA,$metricB,$tbUser.Parent,$tbPwd.Parent,$rtb)){Set-RoundRegion $c (S 15)}
-        $canvas.Size=[System.Drawing.Size]::new($width,($y+$pad))
-        $viewport.AutoScrollMinSize=[System.Drawing.Size]::new(0,$canvas.Height)
-        if($oldWide -ne $wide){$viewport.AutoScrollPosition=[System.Drawing.Point]::Empty}
+        $viewport.SetExtent($width,($y+$pad),(S 18))
+        if($oldWide -ne $wide){$viewport.ScrollToTop()}
     }finally{$toolsCard.ResumeLayout();$statusCard.ResumeLayout();$configCard.ResumeLayout();$canvas.ResumeLayout();$script:layoutBusy=$false}
 }
 Apply-AirTheme
@@ -1529,6 +1528,7 @@ try { Add-Content $bootLog '4-before-show' } catch { }
 $form.AcceptButton=$null
 $tbUser.TabIndex=0;$tbPwd.TabIndex=0;$cbCampus.TabIndex=0;$tbOther.TabIndex=1
 $chkAlways.TabIndex=4;$btnInstall.TabIndex=5
+$viewport.TrackKeyboard($canvas)
 $viewport.Add_Resize({ if ($form.Visible) { Fit-Window } })
 Fit-Window
 $form.Add_Shown({ try{[void]$script:nav['Overview'].Focus()}catch{} })
@@ -1601,10 +1601,11 @@ if ($offlineSmoke) {
         Save-UiRender 'client-dark.png'
         $form.ClientSize=[System.Drawing.Size]::new((S 485),(S 575));Fit-Window
         Assert-Smoke (-not $script:isWideLayout -and $navBar.Top -gt $brand.Bottom -and $btnPause.Bottom -lt $statusCard.Height) 'Narrow hierarchy'
-        Assert-Smoke ($viewport.AutoScrollMinSize.Height -gt $viewport.Height) 'Scroll unreachable'
-        $viewport.AutoScrollPosition=[System.Drawing.Point]::Empty
+        Assert-Smoke ($viewport.NeedsScroll) 'Scroll unreachable'
+        $viewport.MoveBy((S 80));Assert-Smoke ($viewport.ScrollOffset -gt 0 -and $canvas.Top -lt 0) 'Vertical scroll does not move content'
+        $viewport.ScrollToTop()
         [System.Windows.Forms.Application]::DoEvents()
-        Assert-Smoke (-not $viewport.HorizontalScroll.Visible -and $viewport.AutoScrollPosition.X -eq 0) 'Compact viewport must not scroll sideways'
+        Assert-Smoke (-not $viewport.HorizontalScroll.Visible -and $canvas.Left -eq 0 -and $viewport.ScrollOffset -eq 0) 'Compact viewport must not scroll sideways'
         Save-UiRender 'client-compact.png'
         $script:nav['Setup'].PerformClick();$cbCampus.SelectedIndex=2;Fit-Window
         Assert-Smoke ($tbOther.Visible -and $cbCampus.Bottom -lt $tbOther.Top -and $script:fieldError.Bottom -lt $btnInstall.Top) 'Narrow setup clipping'
