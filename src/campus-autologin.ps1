@@ -12,6 +12,7 @@ param([switch]$Once, [switch]$ForceLogin, [switch]$Status)
 
 $ErrorActionPreference = 'SilentlyContinue'
 $ProgressPreference    = 'SilentlyContinue'
+try{. (Join-Path $PSScriptRoot 'notification-helpers.ps1')}catch{}
 
 # ---- 数据目录解析 ----
 # 安全架构: 可执行脚本装在 %ProgramData%\CampusAutoLogin (ACL: 普通用户只读, 防提权),
@@ -137,6 +138,7 @@ function Import-Config {
         $new.BackoffBase    = [int](Get-Cfg 'BackoffBase' 10)
         $new.CredBackoffSec = [int](Get-Cfg 'CredBackoffSec' 300)  # 账号/密码错误时暂停秒数(防连续失败触发网关锁号)
         $new.BootWifiAlways = ((Get-Cfg 'BootWifiAlwaysConnect' $true) -in @($true, 'True', 'true', '1'))  # 开机是否总是重连校园WiFi(true=焊死, false=智能决策)
+        $new.StartupNotify = ((Get-Cfg 'StartupNotify' $false) -in @($true,'True','true','1'))
         $new.BackoffMax     = [int](Get-Cfg 'BackoffMax' 60)
 
         # 门户内容指纹与离校容忍度
@@ -168,6 +170,7 @@ function Import-Config {
 # (否则 $null 变量会绕过 "-ne ''" 判断闯进指纹分支, 误判在校并反复发送登录请求)
 $Script:PortalUrl      = 'http://172.26.3.3/0.htm'
 $Script:Username       = ''
+$Script:StartupNotify = $false
 $Script:AccountSuffix  = ''
 $Script:Password       = ''
 $Script:PasswordMode   = 'md5'
@@ -539,6 +542,7 @@ function Save-RuntimeState([string]$ssid) {
             DropsToday   = [int]$script:statDrops
             AvgGrabMs    = $avg
             StatsDay     = (Get-Date -Format 'yyyy-MM-dd')
+            StartupNotification = $script:startupEvent
         } | ConvertTo-Json -Compress | Set-Content -Path $Script:StatePath -Encoding UTF8
     } catch { }
 }
@@ -582,6 +586,7 @@ function Get-SubmitPassword {
 
 # 提交登录; -Quick = 抢回模式(只验TCP, 跳过HTTP严格确认, 最快恢复)
 function Invoke-CampusLogin([switch]$Quick) {
+    $Script:LastStartupEvidence=''
     if (-not $Script:Username) {
         $Script:LastDenyKind = 'credential'
         $Script:LastMsga = '未配置账号'
@@ -612,9 +617,19 @@ function Invoke-CampusLogin([switch]$Quick) {
         $resp = $req.GetResponse()
         $sr = New-Object System.IO.StreamReader -ArgumentList $resp.GetResponseStream(),([System.Text.Encoding]::GetEncoding('GB18030'))
         $text = $sr.ReadToEnd()
+        $responseUri=$resp.ResponseUri;$responseCode=[int]$resp.StatusCode
         $sr.Close(); $resp.Close()
-        $msga = ''
-        if ($text -match "msga='([^']*)'") { $msga = $Matches[1] }
+        $msga = ''; $hasMsg=$false
+        if ($text -match "msga='([^']*)'") { $msga = $Matches[1];$hasMsg=$true }
+        if($Script:StartupNotify){
+            # Same-origin successful response and explicit positive evidence only.
+            try {
+                $configured=[uri]$Script:PortalUrl
+                $same=($responseCode -ge 200 -and $responseCode -lt 300 -and $responseUri.Host -ceq $configured.Host -and $responseUri.Port -eq $configured.Port -and $responseUri.Scheme -ceq $configured.Scheme)
+                $title='';if($text -match '(?i)<title[^>]*>\s*([^<>]{1,80})\s*</title>'){$title=$Matches[1]}
+                $Script:LastStartupEvidence=Get-CampusNoticeEvidence $same $hasMsg $msga $title
+            }catch{}
+        }
         # 网关返回 online 类提示(如 clientip online / ip already online) = 该 IP 已认证在线,
         # 不是失败。视作成功, 避免误判拒绝而反复重试。
         if ($msga -ne '' -and $msga -match 'online|已在线|already') {
@@ -707,7 +722,9 @@ $script:statDay = (Get-Date).Date
 $script:statDrops = 0
 $script:statGrabSum = 0
 $script:statGrabN = 0
-$script:bootToastShown = $false
+$script:startupNoticeRecorded=$false
+$script:startupEvent=$null
+$script:bootStamp=try{Get-CampusBootStamp}catch{''}
 $script:pendingToast = $null
 $script:pendingToastTries = 0
 $script:nextFlushToast = [datetime]::MinValue
@@ -734,6 +751,7 @@ while ($true) {
             if (Import-Config) {
                 Write-Log '配置已更新, 热重载生效'
                 $script:credAlerted = $false   # 用户改了配置, 允许重新提示
+                if($script:startupEvent){$script:startupEvent=$null;Save-RuntimeState (Get-CurrentWifiSsid)}
                 Refresh-Position
                 $nextWifiTry = [datetime]::MinValue
             }
@@ -772,7 +790,7 @@ while ($true) {
                 Write-Log '[*] 自动联网已恢复(来自向导): 数秒内回到看护状态'
             }
         }
-        if ($script:paused) { Start-Sleep -Seconds 2; continue }
+        if ($script:paused) { if($script:startupEvent){$script:startupEvent=$null;Save-RuntimeState (Get-CurrentWifiSsid)};Start-Sleep -Seconds 2; continue }
 
         $inBootGrace = (Get-Date) -lt $bootGraceUntil
 
@@ -798,6 +816,7 @@ while ($true) {
         }
 
         if (-not $onCampus) {
+            if($script:startupEvent){$script:startupEvent=$null;Save-RuntimeState (Get-CurrentWifiSsid)}
             if ($inBootGrace) {
                 # 开机宽限期: 若校园WiFi没自动连上, 兜底主动连一次(每30秒最多一次)
                 if ($Script:CampusWifiSsid -and (Get-Date) -ge $nextWifiTry) {
@@ -899,16 +918,24 @@ while ($true) {
             $script:statGrabN++
             $consecutiveFails = 0
             $wasOnline = $true
-            # 本次守护启动后首次连接成功: 推送带用时的成功提示(每进程仅一次, 避免频繁打扰)
-            # 用户进桌面后由 Flush-PendingToast 真正弹出; 若守护启动时已登录(重载/重装)则不打扰
-            if (-not $script:bootToastShown -and -not $script:sessionAtStart) {
-                $script:bootToastShown = $true
-                # 不直接弹: 开机时用户可能还没进桌面, 放进待发队列等登录后推送
-                $wifiTag = if ($Script:CampusWifiSsid) { ' · ' + $Script:CampusWifiSsid } else { '' }
-                $script:pendingToast = @{ Title = '校园网已连接'; Msg = "已自动登录${wifiTag} · 用时 ${grabMs}ms"; Kind = 'ok' }
-                Write-Log "[*] 连接成功(用时 ${grabMs}ms), 待用户登录进桌面后推送状态提示"
+            # Startup success notice is evidence-only. The normal user-session notifier
+            # independently verifies the matching campus adapter and HTTPS reachability.
+            # Never deliver "success" from the legacy SYSTEM interactive-task path.
+            if(-not $script:startupNoticeRecorded -and $Script:StartupNotify){
+                try{
+                    if(Test-CampusStartupCandidate $script:bootStamp $Script:LastStartupEvidence $true ([bool]$onCampus)){
+                        $adapter=Get-CampusNoticeAdapter $Script:PortalUrl $Script:CampusWifiSsid
+                        if($adapter){
+                            $script:startupEvent=@{Boot=$script:bootStamp;At=[datetime]::UtcNow.ToString('o');Evidence=$Script:LastStartupEvidence;Adapter=$adapter.Adapter;Fingerprint=$adapter.Fingerprint}
+                            $script:startupNoticeRecorded=$true
+                            Save-RuntimeState (Get-CurrentWifiSsid)
+                            Write-Log '[*] 已记录本次开机门户验证结果；用户会话仍需独立验证公网后才通知。'
+                        }
+                    }
+                }catch{}
             }
         } else {
+            if($script:startupEvent){$script:startupEvent=$null;Save-RuntimeState (Get-CurrentWifiSsid)}
             $consecutiveFails++
             if ($Script:LastDenyKind -eq 'credential') {
                 # 账号/密码错误: 弹窗告知用户(弹不出则稍后重试), 之后长退避等待修正(防撞锁号)

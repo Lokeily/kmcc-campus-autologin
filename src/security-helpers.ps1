@@ -115,7 +115,7 @@ function Add-CampusSecureFile([string]$path) {
 # Deploy only the isolated, verified package. This function never registers or starts tasks.
 function Install-CampusSecurePackage([string]$sourceDir, [string]$rootDir) {
     $installFiles = @('campus-autologin.ps1', 'toast.ps1', 'setup-task.ps1', 'uninstall.ps1',
-        'elevate.ps1', 'install-admin.bat', 'security-helpers.ps1')
+        'elevate.ps1', 'install-admin.bat', 'security-helpers.ps1', 'notification-helpers.ps1')
     foreach ($f in $installFiles) {
         if (-not (Test-Path -LiteralPath (Join-Path $sourceDir $f) -PathType Leaf)) {
             throw '安装文件不完整，请重新解包。'

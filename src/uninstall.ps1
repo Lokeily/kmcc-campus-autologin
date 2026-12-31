@@ -80,6 +80,11 @@ if (Test-Path $vbs) {
     else { Log '[!] 启动项 vbs 删除失败' }
 }
 
+# Clean the new current-user notifier shortcut if present; no scheduled task was added.
+try{
+    $noticeLink=Join-Path ([Environment]::GetFolderPath([Environment+SpecialFolder]::Startup)) 'KMCC 校园网连接通知.lnk'
+    if(Test-Path -LiteralPath $noticeLink){Remove-Item -LiteralPath $noticeLink -Force -ErrorAction Stop}
+}catch{Log '[!] 当前用户通知启动项未能移除'}
 # 4a) 删除安全部署目录(%ProgramData%\CampusAutoLogin, 脚本副本+数据指针)
 $secDir = Join-Path $env:ProgramData 'CampusAutoLogin'
 if (Test-Path -LiteralPath $secDir) {

@@ -2,6 +2,7 @@
 $ErrorActionPreference='Stop'
 $repo=Split-Path -Parent $PSScriptRoot
 . (Join-Path $repo 'src\client-helpers.ps1')
+. (Join-Path $repo 'src\notification-helpers.ps1')
 . (Join-Path $repo 'src\security-helpers.ps1')
 function Assert-True([bool]$ok,[string]$msg){if(-not $ok){throw $msg}}
 function Assert-Throws([scriptblock]$action,[string]$msg){
@@ -19,6 +20,25 @@ Assert-True (-not (Get-CampusInputValidation 'test-user' 'test-pass' '' -Require
 $tmp=Join-Path $env:RUNNER_TEMP ('kmcc-client-fixture-'+[guid]::NewGuid().ToString('N'))
 try{
     New-Item -ItemType Directory -Path $tmp|Out-Null
+    $bootNow=[datetime]::UtcNow;$boot=$bootNow.AddMinutes(-2).ToString('yyyyMMddHHmmss')
+    Assert-True ((Get-CampusNoticeEvidence $true $true '登录成功' '') -eq 'Accepted') 'Confirmed auth evidence rejected'
+    Assert-True ((Get-CampusNoticeEvidence $true $true 'clientip online' '') -eq 'ConfirmedOnline') 'Online portal evidence rejected'
+    Assert-True (-not (Get-CampusNoticeEvidence $true $true 'not online' '')) 'Negative portal response marked successful'
+    Assert-True (-not (Get-CampusNoticeEvidence $true $false '' '')) 'TCP or blank unrelated response marked successful'
+    Assert-True (-not (Get-CampusNoticeEvidence $false $true '登录成功' '')) 'Foreign origin marked successful'
+    Assert-True (Test-CampusStartupCandidate $boot 'Accepted' $true $true $bootNow) 'Valid startup evidence rejected'
+    Assert-True (-not (Test-CampusStartupCandidate $boot 'Accepted' $false $true $bootNow)) 'Opt-out ignored'
+    Assert-True (-not (Test-CampusStartupCandidate $boot 'Accepted' $true $false $bootNow)) 'Non-campus notification allowed'
+    Assert-True (-not (Test-CampusStartupCandidate $boot 'Accepted' $true $true $bootNow.AddMinutes(10))) 'Stale startup notice accepted'
+    # Only a disposable folder: create and remove a real user-level shortcut without
+    # ever writing the runner's Startup directory or executing the target.
+    $fixtureStartup=Join-Path $tmp 'startup';$fixtureInstaller=Join-Path $tmp 'notification-bin'
+    New-Item -ItemType Directory -Path $fixtureStartup,$fixtureInstaller|Out-Null
+    [IO.File]::WriteAllBytes((Join-Path $fixtureInstaller 'startup-notifier.exe'),[byte[]](77,90))
+    Set-CampusStartupNotifier $fixtureInstaller $true $fixtureStartup
+    Assert-True ((Test-Path (Join-Path $fixtureStartup 'KMCC 校园网连接通知.lnk')) -and (Test-Path (Join-Path $fixtureInstaller 'startup-notify.enabled'))) 'Explicit user notice opt-in not staged'
+    Set-CampusStartupNotifier $fixtureInstaller $false $fixtureStartup
+    Assert-True (-not (Test-Path (Join-Path $fixtureStartup 'KMCC 校园网连接通知.lnk')) -and -not (Test-Path (Join-Path $fixtureInstaller 'startup-notify.enabled'))) 'Opt-out did not remove startup marker/shortcut'
     $now=Get-Date
     $empty=Get-CampusLocalMetrics $tmp $now
     Assert-True ($null -eq $empty.Drops -and -not $empty.Alive -and -not $empty.Configured) 'missing metrics made up'
