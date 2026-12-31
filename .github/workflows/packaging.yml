@@ -110,6 +110,16 @@ jobs:
           $out = Join-Path $env:RUNNER_TEMP 'kmcc-preview-output'
           $package = Get-ChildItem -LiteralPath $out -Filter '*.exe' | Select-Object -First 1
           ./tests/check_gui_entry.ps1 -PackagePath $package.FullName -OutputDir (Join-Path $out 'ui-smoke')
+      - name: Preserve failed visual evidence for diagnosis only
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: KMCC-failed-visual-debug
+          path: |
+            ${{ runner.temp }}/kmcc-preview-output/ui-smoke/
+            ${{ runner.temp }}/kmcc-preview-output/ui-scale/
+          retention-days: 3
+          if-no-files-found: ignore
       - name: Store verified preview installer and actual WinForms renders
         uses: actions/upload-artifact@v4
         with:

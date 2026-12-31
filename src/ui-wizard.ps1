@@ -1804,7 +1804,10 @@ if ($offlineSmoke) {
             $pt=$viewport.PointToClient($panel.PointToScreen([System.Drawing.Point]::new(10,10)))
             Assert-Smoke ($viewport.ClientRectangle.Contains($pt)) 'Route panel starts outside real viewport'
             $fp=$form.PointToClient($panel.PointToScreen([System.Drawing.Point]::new(10,10)))
-            Assert-Smoke ($form.GetChildAtPoint($fp) -eq $viewport -and $canvas.GetChildAtPoint([System.Drawing.Point]::new(($panel.Left+10),($panel.Top+10))) -eq $panel) 'Route occluded or overlapped by other page'
+            $skip=[System.Windows.Forms.GetChildAtPointSkip]::Invisible
+            $formHit=$form.GetChildAtPoint($fp,$skip)
+            $canvasHit=$canvas.GetChildAtPoint([System.Drawing.Point]::new(($panel.Left+10),($panel.Top+10)),$skip)
+            Assert-Smoke ($formHit -eq $viewport -and $canvasHit -eq $panel) ('Visible route occluded: '+$script:airPage+' form-hit='+$(if($formHit){$formHit.GetType().Name}else{'none'})+' canvas-hit='+$(if($canvasHit){$canvasHit.GetType().Name+' visible='+$canvasHit.Visible}else{'none'}))
             $tp=$viewport.PointToClient($titleControl.PointToScreen([System.Drawing.Point]::new(3,3)))
             Assert-Smoke ($titleControl.Visible -and $viewport.ClientRectangle.Contains($tp)) 'Route title not visibly inside viewport'
         }
