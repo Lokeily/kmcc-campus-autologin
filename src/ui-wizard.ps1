@@ -411,7 +411,7 @@ $configCard.Controls.Add($tbOther)
 $tbOther.Add_HandleCreated({[CampusTextHint]::Apply($this,'例如 https://portal.example.edu')})
 
 $lblOtherTip = New-Object System.Windows.Forms.Label
-$lblOtherTip.Text = '请填写并核对本校门户地址；不会沿用其他校区的地址。'
+$lblOtherTip.Text = '请核对本校门户；不沿用其他校区。'
 $lblOtherTip.Left = (S 30); $lblOtherTip.Top = ($otherTipY); $lblOtherTip.Width = (S 400); $lblOtherTip.Height = (S 22)
 $lblOtherTip.Visible = $false
 $lblOtherTip.ForeColor = $C_DIM
@@ -888,10 +888,25 @@ $tbUser.Parent.TabIndex=2;$tbPwd.Parent.TabIndex=3;$tbUser.TabIndex=0;$tbPwd.Tab
 # password is passed to another host; no guesswork or fake usage/account metrics.
 $accountCard=New-Object CampusSignalSurface;$canvas.Controls.Add($accountCard)
 $accountHeading=Add-AirLabel $accountCard '校园网账户' 16 $true
-$accountSub=Add-AirLabel $accountCard '登录校方自助平台，查看本人的账户信息。' 10 $false
+$accountSub=Add-AirLabel $accountCard '登录校方平台，查看本人账户信息。' 10 $false
 $accountCampusLabel=Add-AirLabel $accountCard '所在校区' 10 $true
 $accountCampus=New-Object System.Windows.Forms.ComboBox;$accountCampus.DropDownStyle='DropDownList';$accountCampus.Font=$cbCampus.Font;$accountCampus.AccessibleName='账户中心校区（不会修改连接设置）'
+$accountCampus.FlatStyle='Flat';$accountCampus.DrawMode='OwnerDrawFixed';$accountCampus.ItemHeight=(S 31)
 [void]$accountCampus.Items.Add('杨林校区');[void]$accountCampus.Items.Add('海源校区');$accountCard.Controls.Add($accountCampus)
+$accountCampus.Add_DrawItem({
+    param($sender,$e)
+    if($e.Index -lt 0 -or $e.Index -ge $sender.Items.Count){return}
+    $p=$script:airColors
+    if(-not $p){$e.DrawBackground();[System.Windows.Forms.TextRenderer]::DrawText($e.Graphics,[string]$sender.Items[$e.Index],$e.Font,$e.Bounds,$e.ForeColor);return}
+    $isEdit=($e.State -band [System.Windows.Forms.DrawItemState]::ComboBoxEdit) -ne 0
+    $selected=(-not $isEdit) -and (($e.State -band [System.Windows.Forms.DrawItemState]::Selected) -ne 0)
+    $bg=if($selected){$p.Accent}else{$p.Tint};$fg=if($selected){$p.OnAccent}else{$p.Text}
+    $brush=[System.Drawing.SolidBrush]::new($bg)
+    try{$e.Graphics.FillRectangle($brush,$e.Bounds)}finally{$brush.Dispose()}
+    $bounds=[System.Drawing.Rectangle]::new(($e.Bounds.X+(S 9)),$e.Bounds.Y,([Math]::Max(1,$e.Bounds.Width-(S 14))),$e.Bounds.Height)
+    [System.Windows.Forms.TextRenderer]::DrawText($e.Graphics,[string]$sender.Items[$e.Index],$e.Font,$bounds,$fg,([System.Windows.Forms.TextFormatFlags]::VerticalCenter -bor [System.Windows.Forms.TextFormatFlags]::SingleLine -bor [System.Windows.Forms.TextFormatFlags]::EndEllipsis -bor [System.Windows.Forms.TextFormatFlags]::NoPadding))
+    if(($e.State -band [System.Windows.Forms.DrawItemState]::Focus) -ne 0){$e.DrawFocusRectangle()}
+})
 $accountMetrics=@()
 foreach($m in @(@('余额','登录后查看'),@('累计时长','登录后查看'),@('流量','登录后查看'),@('在线设备','在官网管理'))){
     $tile=New-Object CampusSignalSurface;$accountCard.Controls.Add($tile)
@@ -903,7 +918,7 @@ $accountExplain=Add-AirLabel $accountCard '本人登录后，在官方界面确�
 $accountLegacy=New-UiButton '杨林旧版 HTTP 入口';$accountLegacy.Glyph='External';$accountCard.Controls.Add($accountLegacy)
 $payCard=New-Object CampusSignalSurface;$canvas.Controls.Add($payCard)
 $payHeading=Add-AirLabel $payCard '校园网充值' 16 $true
-$paySub=Add-AirLabel $payCard '扫描校方网址二维码，或复制网址到微信。' 10 $false
+$paySub=Add-AirLabel $payCard '扫描网址二维码，或复制到微信。' 10 $false
 $payQr=New-Object System.Windows.Forms.PictureBox;$payQr.BackColor=[System.Drawing.Color]::White;$payQr.SizeMode='Zoom';$payQr.AccessibleName='校方充值网址二维码，不是直接收款码';$payCard.Controls.Add($payQr)
 $payUrl=Add-AirLabel $payCard '' 9 $true
 $payWarning=Add-AirLabel $payCard 'HTTP 未加密。请核对域名，不在不可信网络输入敏感信息。' 9 $false
@@ -922,7 +937,7 @@ function Update-AccountCenter {
     $payQr.Image=if($script:accountImages.ContainsKey($key)){$script:accountImages[$key]}else{$null}
     $payQr.AccessibleDescription=$script:accountLinks.Recharge
     $accountLegacy.Visible=[bool]$script:accountLinks.Legacy
-    $paySub.Text=if($payQr.Image){'扫描校方网址二维码，或复制网址到微信。'}else{'二维码暂不可用，可复制网址到微信。'}
+    $paySub.Text=if($payQr.Image){'扫描网址二维码，或复制到微信。'}else{'二维码暂不可用，可复制网址到微信。'}
 }
 function Open-OfficialAccountLink([ValidateSet('Account','Legacy','Recharge')][string]$kind) {
     # The URI comes from the fixed school allowlist, never from an edit control.
@@ -955,7 +970,7 @@ $routes=@{
     Overview=@{Kicker='工作台  /  连接';Title='校园网概览';Subtitle='查看连接、守护与当天的联网记录。';Cards=@($hero,$statusCard)}
     Setup=@{Kicker='工作台  /  设置';Title='连接设置';Subtitle='配置自己的校园网账号；仅在本机保存。';Cards=@($configCard,$assistCard)}
     Tools=@{Kicker='工作台  /  支持';Title='诊断与维护';Subtitle='查看本次操作，导出安全的诊断摘要。';Cards=@($toolsCard)}
-    Account=@{Kicker='工作台  /  账户';Title='账号中心';Subtitle='校方自助服务与校园网充值，账号数据以官方为准。';Cards=@($accountCard,$payCard)}
+    Account=@{Kicker='工作台  /  账户';Title='账号中心';Subtitle='校方自助与充值，数据以官方为准。';Cards=@($accountCard,$payCard)}
 }
 $pageKicker.Dispose();$pageTitle.Dispose();$pageSubtitle.Dispose()
 foreach($k in 'Overview','Setup','Tools','Account'){
@@ -1039,7 +1054,7 @@ function Apply-AirTheme {
     foreach($m in $accountMetrics){$m.Tile.Tone=$script:airTone;$m.Tile.BackColor=$p.Tint;$m.Title.ForeColor=$p.Muted;$m.Value.ForeColor=$p.Text;$m.Tile.Invalidate()}
     foreach($c in @($accountHeading,$accountCampusLabel,$payHeading)){$c.ForeColor=$p.Text}
     foreach($c in @($accountSub,$accountExplain,$paySub,$payHint)){$c.ForeColor=$p.Muted}
-    $payWarning.ForeColor=$p.Caution;$payUrl.ForeColor=$p.Link;$accountCampus.BackColor=$p.Tint;$accountCampus.ForeColor=$p.Text
+    $payWarning.ForeColor=$p.Caution;$payUrl.ForeColor=$p.Link;$accountCampus.BackColor=$p.Tint;$accountCampus.ForeColor=$p.Text;$accountCampus.Invalidate()
     Set-AirStyleButton $accountPortal $p.Accent $p.OnAccent
     foreach($c in @($accountLegacy,$payCopy,$payOpen)){Set-AirStyleButton $c $p.Tint $p.Link}
     Paint-AirNavigation;$navBar.SetSelection($script:nav[$script:airPage],$false)
@@ -2117,7 +2132,7 @@ public sealed class CampusDesktopRecorder : IDisposable {
         Assert-Smoke ($script:accountLinks.Account -ceq 'https://hywf.ynnubs.com/Self/login/?302=LI' -and $payUrl.Text -ceq 'http://hywf.ynnubs.com/WebPay' -and -not $accountLegacy.Visible -and $payQr.Image -eq $script:accountImages['Haiyuan']) 'Haiyuan entry/QR mismatch'
         $payCopy.PerformClick()
         Assert-Smoke ([System.Windows.Forms.Clipboard]::GetText() -ceq 'http://hywf.ynnubs.com/WebPay') 'Native recharge copy did not match selected campus URL'
-        [System.Windows.Forms.Clipboard]::Clear();Set-OperationFeedback ''
+        [System.Windows.Forms.Clipboard]::Clear();Set-OperationFeedback '';Save-UiRender 'client-account-haiyuan.png'
         Open-OfficialAccountLink 'Recharge';Open-OfficialAccountLink 'Account' # offline smoke never opens browser
         $accountCampus.SelectedIndex=0
         $script:appearance='Light';Apply-AirTheme;Fit-Window;Wait-AirSettled;Save-UiRender 'client-account.png'

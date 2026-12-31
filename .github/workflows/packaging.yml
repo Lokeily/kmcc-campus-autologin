@@ -86,7 +86,7 @@ jobs:
           $gui = Join-Path $out 'ui-smoke'
           powershell.exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $payload 'ui-wizard.ps1') -InstallDir $data -OfflineSmokeOutput $gui
           if ($LASTEXITCODE -ne 0) { throw 'Actual WinForms smoke failed' }
-          foreach ($file in @('ui-smoke.json','client-wide.png','client-compact.png','client-dark.png','client-settings.png','client-tools.png','client-dark-settings.png','client-dark-tools.png','client-compact-settings.png','client-compact-tools.png','client-contrast.png','client-account.png','client-dark-account.png','client-compact-account.png','client-compact-recharge.png','client-short-account.png','client-contrast-account.png','motion-evidence.json')) {
+          foreach ($file in @('ui-smoke.json','client-wide.png','client-compact.png','client-dark.png','client-settings.png','client-tools.png','client-dark-settings.png','client-dark-tools.png','client-compact-settings.png','client-compact-tools.png','client-contrast.png','client-account.png','client-dark-account.png','client-account-haiyuan.png','client-compact-account.png','client-compact-recharge.png','client-short-account.png','client-contrast-account.png','motion-evidence.json')) {
             if (-not (Test-Path -LiteralPath (Join-Path $gui $file))) { throw "Missing GUI evidence: $file" }
           }
           $result = Get-Content -LiteralPath (Join-Path $gui 'ui-smoke.json') -Raw | ConvertFrom-Json
