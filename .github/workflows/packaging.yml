@@ -47,3 +47,13 @@ jobs:
               throw "Missing installed script: $file"
             }
           }
+  windows-iexpress-build:
+    runs-on: windows-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Build IExpress EXE and inspect embedded cabinet (no execution)
+        run: python tests/check_iexpress.py
