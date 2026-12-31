@@ -25,7 +25,7 @@ public sealed class CampusViewport : Panel {
     readonly VScrollBar rail=new VScrollBar();
     readonly Timer motion=new Timer();
     readonly System.Diagnostics.Stopwatch watch=new System.Diagnostics.Stopwatch();
-    Panel sheet;int contentHeight,initialOffset,shift;bool disposing;
+    Panel sheet;int contentHeight,initialOffset,shift;double motionMs,lastTick;bool disposing;
     public bool NeedsScroll{get{return contentHeight>ClientSize.Height;}}
     public int ScrollOffset{get{return rail.Value;}}
     public int TransitionOffset{get{return shift;}}
@@ -37,7 +37,7 @@ public sealed class CampusViewport : Panel {
         Controls.Add(rail);rail.ValueChanged+=delegate{FinishTransition();Place();};
         motion.Interval=15;motion.Tick+=delegate{
             if(disposing||IsDisposed){motion.Stop();return;}
-            float t=(float)watch.Elapsed.TotalMilliseconds/210f;
+            double now=watch.Elapsed.TotalMilliseconds;motionMs+=Math.Min(45,Math.Max(1,now-lastTick));lastTick=now;float t=(float)(motionMs/210.0);
             if(t>=1){FinishTransition();return;}
             shift=(int)Math.Round(initialOffset*(1-CampusMotion.Ease(t)));Place();
         };
@@ -45,7 +45,7 @@ public sealed class CampusViewport : Panel {
     void Place(){if(sheet!=null&&!sheet.IsDisposed)sheet.Location=new Point(0,-rail.Value+shift);}
     public void BeginTransition(int distance,bool enabled){
         FinishTransition();if(!enabled||disposing||!Visible||sheet==null||distance<=0||rail.Value!=0)return;
-        TransitionStarts++;initialOffset=Math.Max(1,distance);shift=initialOffset;Place();watch.Restart();motion.Start();
+        TransitionStarts++;initialOffset=Math.Max(1,distance);shift=initialOffset;Place();motionMs=0;lastTick=0;watch.Restart();motion.Start();
     }
     public void FinishTransition(){if(disposing)return;if(motion.Enabled)motion.Stop();watch.Stop();if(shift!=0){shift=0;Place();}}
     public void Bind(Panel panel){sheet=panel;Controls.Add(panel);rail.BringToFront();}
@@ -59,9 +59,10 @@ public sealed class CampusViewport : Panel {
     public void ScrollToTop(){FinishTransition();rail.Value=0;Place();}
     public void MoveBy(int amount){FinishTransition();rail.Value=Math.Max(0,Math.Min(Math.Max(0,contentHeight-ClientSize.Height),rail.Value+amount));}
     public void RevealFocus(Control c){
-        FinishTransition();
         if(!NeedsScroll||c==null||!c.Visible||sheet==null)return;
         Point pt=PointToClient(c.PointToScreen(Point.Empty));
+        if(pt.Y>=0&&pt.Y+c.Height<=ClientSize.Height)return;
+        FinishTransition();pt=PointToClient(c.PointToScreen(Point.Empty));
         if(pt.Y<0)MoveBy(pt.Y-4);else if(pt.Y+c.Height>ClientSize.Height)MoveBy(pt.Y+c.Height-ClientSize.Height+4);
     }
     protected override void OnMouseWheel(MouseEventArgs e){base.OnMouseWheel(e);if(NeedsScroll&&e.Delta!=0)MoveBy(-Math.Sign(e.Delta)*rail.SmallChange*3);}
@@ -128,7 +129,7 @@ public static class CampusPaint {
 public sealed class CampusNavSurface : Panel {
     readonly Timer motion=new Timer();
     readonly System.Diagnostics.Stopwatch watch=new System.Diagnostics.Stopwatch();
-    RectangleF current,from,target;
+    RectangleF current,from,target;double motionMs,lastTick;
     bool disposing,hasTarget;
     public Color PillTop=Color.White,PillBottom=Color.White,PillBorder=Color.LightGray,TrackColor=Color.White;
     public bool Compact=false,Contrast=false;
@@ -139,7 +140,7 @@ public sealed class CampusNavSurface : Panel {
         SetStyle(ControlStyles.UserPaint|ControlStyles.AllPaintingInWmPaint|ControlStyles.OptimizedDoubleBuffer|ControlStyles.ResizeRedraw,true);
         motion.Interval=15;motion.Tick+=delegate{
             if(disposing||IsDisposed){motion.Stop();return;}
-            float t=(float)watch.Elapsed.TotalMilliseconds/230f;
+            double now=watch.Elapsed.TotalMilliseconds;motionMs+=Math.Min(45,Math.Max(1,now-lastTick));lastTick=now;float t=(float)(motionMs/230.0);
             if(t>=1){FinishTransition();return;}
             float k=CampusMotion.Ease(t);
             current=new RectangleF(from.X+(target.X-from.X)*k,from.Y+(target.Y-from.Y)*k,from.Width+(target.Width-from.Width)*k,from.Height+(target.Height-from.Height)*k);
@@ -154,7 +155,7 @@ public sealed class CampusNavSurface : Panel {
         if(!hasTarget||!animate||!Visible||Contrast||current.Equals(next)){
             target=next;current=next;hasTarget=true;InvalidateSurface();return;
         }
-        from=current;target=next;TransitionStarts++;watch.Restart();motion.Start();InvalidateSurface();
+        from=current;target=next;TransitionStarts++;motionMs=0;lastTick=0;watch.Restart();motion.Start();InvalidateSurface();
     }
     public void FinishTransition(){
         if(disposing)return;if(motion.Enabled)motion.Stop();watch.Stop();if(hasTarget){current=target;InvalidateSurface();}

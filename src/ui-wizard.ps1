@@ -1767,27 +1767,65 @@ if ($offlineSmoke) {
             $expected=$script:nav[$script:airPage].Bounds;$expected.Inflate(-1,-1)
             Assert-Smoke ([Math]::Abs($indicator.X-$expected.X) -lt 1 -and [Math]::Abs($indicator.Y-$expected.Y) -lt 1 -and [Math]::Abs($indicator.Width-$expected.Width) -lt 1 -and [Math]::Abs($indicator.Height-$expected.Height) -lt 1) 'Pill did not reach the selected page'
         }
-        $frames=New-Object 'System.Collections.Generic.List[object]'
-        $frameBitmaps=New-Object 'System.Collections.Generic.List[System.Drawing.Bitmap]'
-        $motionWatch=[System.Diagnostics.Stopwatch]::new()
-        function Get-MotionFrame {
-            if($env:GITHUB_ACTIONS -ne 'true' -or [CampusSignalSurface]::GetForegroundWindow() -ne $form.Handle){return}
-            if(-not [System.Windows.Forms.Screen]::FromControl($form).Bounds.Contains($form.Bounds)){return}
-            [System.Windows.Forms.Application]::DoEvents()
-            $ms=[int]$motionWatch.Elapsed.TotalMilliseconds
-            $name=('motion-{0:D3}.png' -f $frames.Count)
-            $desk=[System.Drawing.Bitmap]::new($form.ClientSize.Width,$form.ClientSize.Height)
-            try{
-                $dc=[System.Drawing.Graphics]::FromImage($desk)
-                try{$origin=$form.PointToScreen([System.Drawing.Point]::Empty);$dc.CopyFromScreen($origin.X,$origin.Y,0,0,$desk.Size)}finally{$dc.Dispose()}
-                $sample=$viewport.PointToScreen([System.Drawing.Point]::new(3,3))
-                $pixel=$desk.GetPixel(($sample.X-$origin.X),($sample.Y-$origin.Y))
-                if([Math]::Abs($pixel.R-$form.BackColor.R)+[Math]::Abs($pixel.G-$form.BackColor.G)+[Math]::Abs($pixel.B-$form.BackColor.B) -gt 16){return}
-                $frameBitmaps.Add($desk);$desk=$null
-                $frames.Add([pscustomobject]@{File=$name;ElapsedMs=$ms;ContentOffset=$viewport.TransitionOffset;PillX=$navBar.IndicatorBounds.X;PillY=$navBar.IndicatorBounds.Y;Active=($viewport.TransitionActive -or $navBar.TransitionActive);Capture='Windows desktop'})
-            }finally{if($desk){$desk.Dispose()}}
+        # CI-only actual frame recorder. It reads the real foreground client rectangle
+        # on a separate thread so PNG encoding/CopyFromScreen cannot stall the UI timer.
+        # This code is never initialized in the ordinary application path.
+        Add-Type -ReferencedAssemblies System,System.Drawing,System.Windows.Forms -TypeDefinition @'
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.Drawing;
+using System.Drawing.Imaging;
+using System.IO;
+using System.Runtime.InteropServices;
+using System.Threading;
+public sealed class CampusCapturedFrame : IDisposable {
+    public Bitmap Image;public long ElapsedMs;
+    public void Dispose(){if(Image!=null){Image.Dispose();Image=null;}}
+}
+public sealed class CampusDesktopRecorder : IDisposable {
+    [DllImport("user32.dll")]static extern IntPtr GetForegroundWindow();
+    readonly List<CampusCapturedFrame> frames=new List<CampusCapturedFrame>();
+    readonly ManualResetEvent first=new ManualResetEvent(false);
+    readonly Stopwatch watch=new Stopwatch();
+    Thread reader;volatile bool keep;readonly Rectangle area;readonly IntPtr target;readonly Point sample;readonly Color background;
+    public int FrameCount{get{lock(frames)return frames.Count;}}
+    public long ElapsedMs{get{return watch.ElapsedMilliseconds;}}
+    public CampusDesktopRecorder(Rectangle rect,IntPtr hwnd,Point check,Color color){area=rect;target=hwnd;sample=check;background=color;}
+    public bool Start(){
+        keep=true;watch.Start();reader=new Thread(Capture);reader.IsBackground=true;reader.Start();return first.WaitOne(1800);
+    }
+    void Capture(){
+        while(keep&&watch.ElapsedMilliseconds<2200&&FrameCount<55){
+            if(GetForegroundWindow()==target){
+                Bitmap b=null;
+                try{
+                    long at=watch.ElapsedMilliseconds;b=new Bitmap(area.Width,area.Height,PixelFormat.Format32bppArgb);
+                    using(var g=Graphics.FromImage(b))g.CopyFromScreen(area.Location,Point.Empty,area.Size,CopyPixelOperation.SourceCopy);
+                    var c=b.GetPixel(sample.X,sample.Y);
+                    if(Math.Abs(c.R-background.R)+Math.Abs(c.G-background.G)+Math.Abs(c.B-background.B)<16){
+                        lock(frames)frames.Add(new CampusCapturedFrame{Image=b,ElapsedMs=at});b=null;first.Set();
+                    }
+                }catch{}finally{if(b!=null)b.Dispose();}
+            }
+            Thread.Sleep(23);
         }
-
+    }
+    public void Stop(){keep=false;if(reader!=null&&!reader.Join(3000))throw new InvalidOperationException("Desktop recorder did not stop");}
+    public long[] Save(string directory){
+        Stop();var stamps=new List<long>();
+        lock(frames)for(int i=0;i<frames.Count;i++){
+            var f=frames[i];f.Image.Save(Path.Combine(directory,"motion-"+i.ToString("D3")+".png"),ImageFormat.Png);stamps.Add(f.ElapsedMs);
+        }
+        return stamps.ToArray();
+    }
+    public void Dispose(){Stop();lock(frames){foreach(var f in frames)f.Dispose();frames.Clear();}first.Dispose();}
+}
+'@ -ErrorAction Stop
+        $motionTrail=New-Object 'System.Collections.Generic.List[object]'
+        function Note-AirMotion {
+            $motionTrail.Add([pscustomobject]@{ElapsedMs=$recorder.ElapsedMs;ContentOffset=$viewport.TransitionOffset;PillX=$navBar.IndicatorBounds.X;PillY=$navBar.IndicatorBounds.Y;Active=($viewport.TransitionActive -or $navBar.TransitionActive)})
+        }
         Assert-Smoke $form.Visible 'Actual WinForms form did not show'
         $script:forceMotion=$true
         $script:appearance='Light';Apply-AirTheme
@@ -1805,23 +1843,36 @@ if ($offlineSmoke) {
         # Capture true desktop frames from an actual route click. Time and indicator position
         # are measured, not constructed. No credentials are entered in the capture sequence.
         $beforePill=$navBar.TransitionStarts;$beforePage=$viewport.TransitionStarts
-        $motionWatch.Start();Get-MotionFrame
-        $heroAction.PerformClick()
-        Assert-Smoke ($script:airPage -eq 'Setup' -and $configCard.Visible -and $null -eq $form.AcceptButton) 'Setup route'
-        Assert-Smoke ($navBar.TransitionStarts -gt $beforePill -and $viewport.TransitionStarts -gt $beforePage -and $navBar.TransitionActive -and $viewport.TransitionActive -and $viewport.TransitionOffset -gt 0) 'Native page and capsule did not start moving'
-        $limit=(Get-Date).AddSeconds(2)
-        while($navBar.TransitionActive -or $viewport.TransitionActive){
-            Get-MotionFrame
-            [System.Windows.Forms.Application]::DoEvents()
-            if((Get-Date) -gt $limit){throw 'Animation evidence did not settle'}
-            Start-Sleep -Milliseconds 12
-        }
-        Wait-AirSettled;Get-MotionFrame
-        $motionWatch.Stop()
-        for($i=0;$i -lt $frameBitmaps.Count;$i++){try{$frameBitmaps[$i].Save((Join-Path $OfflineSmokeOutput $frames[$i].File),[System.Drawing.Imaging.ImageFormat]::Png)}finally{$frameBitmaps[$i].Dispose()}}
-        $motionEvidence=@{Frames=$frames.ToArray();DurationMs=$motionWatch.ElapsedMilliseconds;LiveDesktopSequence=$true;Started=$true;Settled=$true}
-        $motionEvidence|ConvertTo-Json -Depth 5|Set-Content -LiteralPath (Join-Path $OfflineSmokeOutput 'motion-evidence.json') -Encoding UTF8
-        Assert-Smoke ($frames.Count -ge 3 -and @($frames|Where-Object {$_.Active}).Count -ge 1 -and $frames[-1].ContentOffset -eq 0) 'Need genuine beginning, moving, and final desktop frames'
+        Assert-Smoke ($env:GITHUB_ACTIONS -eq 'true' -and [CampusSignalSurface]::GetForegroundWindow() -eq $form.Handle) 'Actual desktop window not foreground for motion recording'
+        $origin=$form.PointToScreen([System.Drawing.Point]::Empty);$sample=$viewport.PointToScreen([System.Drawing.Point]::new(3,3))
+        $area=[System.Drawing.Rectangle]::new($origin,$form.ClientSize)
+        $recorder=[CampusDesktopRecorder]::new($area,$form.Handle,[System.Drawing.Point]::new(($sample.X-$origin.X),($sample.Y-$origin.Y)),$form.BackColor)
+        try{
+            Assert-Smoke ($recorder.Start()) 'No real initial desktop frame'
+            Note-AirMotion
+            $heroAction.PerformClick()
+            Assert-Smoke ($script:airPage -eq 'Setup' -and $configCard.Visible -and $null -eq $form.AcceptButton) 'Setup route'
+            Assert-Smoke ($navBar.TransitionStarts -gt $beforePill -and $viewport.TransitionStarts -gt $beforePage -and $navBar.TransitionActive -and $viewport.TransitionActive -and $viewport.TransitionOffset -gt 0) 'Native page and capsule did not start moving'
+            $limit=(Get-Date).AddSeconds(2)
+            while($navBar.TransitionActive -or $viewport.TransitionActive){
+                Note-AirMotion
+                [System.Windows.Forms.Application]::DoEvents()
+                if((Get-Date) -gt $limit){throw 'Animation evidence did not settle'}
+                Start-Sleep -Milliseconds 10
+            }
+            Wait-AirSettled;Note-AirMotion
+            # Let the independent sampler record the settled screen too.
+            $settledUntil=(Get-Date).AddMilliseconds(100)
+            while((Get-Date) -lt $settledUntil){[System.Windows.Forms.Application]::DoEvents();Start-Sleep -Milliseconds 12}
+            $stamps=$recorder.Save($OfflineSmokeOutput)
+            $frames=@();for($i=0;$i -lt $stamps.Count;$i++){$frames+=,[pscustomobject]@{File=('motion-{0:D3}.png' -f $i);ElapsedMs=$stamps[$i];Capture='Windows desktop'}}
+            $motionEvidence=@{Frames=$frames;Trail=$motionTrail.ToArray();DurationMs=$recorder.ElapsedMs;LiveDesktopSequence=$true;Started=$true;Settled=$true}
+            $motionEvidence|ConvertTo-Json -Depth 5|Set-Content -LiteralPath (Join-Path $OfflineSmokeOutput 'motion-evidence.json') -Encoding UTF8
+            Write-Output ('Real motion desktop frames='+$frames.Count+'; measured layout trail='+$motionTrail.Count)
+            $offsets=@($motionTrail|Where-Object {$_.ContentOffset -gt 0}|ForEach-Object {$_.ContentOffset}|Select-Object -Unique)
+            $pills=@($motionTrail|ForEach-Object {$_.PillY}|Select-Object -Unique)
+            Assert-Smoke ($frames.Count -ge 3 -and $offsets.Count -ge 2 -and $pills.Count -ge 3 -and $motionTrail[-1].ContentOffset -eq 0) 'Native motion must have intermediate positions, real frames and a settled endpoint'
+        }finally{$recorder.Dispose()}
         Assert-Smoke ($tbUser.Parent.Bottom -lt $tbPwd.Parent.Top -and $btnInstall.Bottom -lt $configCard.Height -and $chkNotify.Visible -and $chkNotify.Enabled -and $notifyHint.Bottom -lt $btnInstall.Top) 'Setup fields or notification option clip'
         Assert-Smoke ($assistRows.Count -eq 3 -and $assistCard.Visible -and $assistHelp.Bottom -lt $assistCard.Height) 'Setup guidance clipped'
         $cbCampus.SelectedIndex=2;Fit-Window
