@@ -20,7 +20,7 @@ public static class KmccPreviewExit {
 }
 '@
 $exe=$null;$ui=$null
-$noticeLink=Join-Path ([Environment]::GetFolderPath([Environment+SpecialFolder]::Startup)) 'KMCC 校园网连接通知.lnk'
+$noticeLink=Join-Path ([Environment]::GetFolderPath([Environment+SpecialFolder]::Startup)) 'KMCC-Startup-Notification.lnk'
 $noticeBefore=Test-Path -LiteralPath $noticeLink
 try {
     $exe=[Diagnostics.Process]::Start($psi)

@@ -36,9 +36,9 @@ try{
     New-Item -ItemType Directory -Path $fixtureStartup,$fixtureInstaller|Out-Null
     [IO.File]::WriteAllBytes((Join-Path $fixtureInstaller 'startup-notifier.exe'),[byte[]](77,90))
     Set-CampusStartupNotifier $fixtureInstaller $true $fixtureStartup
-    Assert-True ((Test-Path (Join-Path $fixtureStartup 'KMCC 校园网连接通知.lnk')) -and (Test-Path (Join-Path $fixtureInstaller 'startup-notify.enabled'))) 'Explicit user notice opt-in not staged'
+    Assert-True ((Test-Path (Join-Path $fixtureStartup 'KMCC-Startup-Notification.lnk')) -and (Test-Path (Join-Path $fixtureInstaller 'startup-notify.enabled'))) 'Explicit user notice opt-in not staged'
     Set-CampusStartupNotifier $fixtureInstaller $false $fixtureStartup
-    Assert-True (-not (Test-Path (Join-Path $fixtureStartup 'KMCC 校园网连接通知.lnk')) -and -not (Test-Path (Join-Path $fixtureInstaller 'startup-notify.enabled'))) 'Opt-out did not remove startup marker/shortcut'
+    Assert-True (-not (Test-Path (Join-Path $fixtureStartup 'KMCC-Startup-Notification.lnk')) -and -not (Test-Path (Join-Path $fixtureInstaller 'startup-notify.enabled'))) 'Opt-out did not remove startup marker/shortcut'
     $now=Get-Date
     $empty=Get-CampusLocalMetrics $tmp $now
     Assert-True ($null -eq $empty.Drops -and -not $empty.Alive -and -not $empty.Configured) 'missing metrics made up'

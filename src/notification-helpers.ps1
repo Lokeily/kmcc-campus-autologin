@@ -54,7 +54,7 @@ function Get-CampusNoticeAdapter([string]$Portal,[string]$Wifi){
 # Current user's Startup shortcut; no service or scheduled task and no policy override.
 function Set-CampusStartupNotifier([string]$InstallDir,[bool]$Enabled,[string]$StartupDir=[Environment]::GetFolderPath([Environment+SpecialFolder]::Startup)){
     if(-not $StartupDir -or -not (Test-Path -LiteralPath $StartupDir -PathType Container)){throw '无法访问当前用户启动项。'}
-    $link=Join-Path $StartupDir 'KMCC 校园网连接通知.lnk'
+    $link=Join-Path $StartupDir 'KMCC-Startup-Notification.lnk'
     $marker=Join-Path $InstallDir 'startup-notify.enabled'
     if(-not $Enabled){
         if(Test-Path -LiteralPath $marker){Remove-Item -LiteralPath $marker -Force -ErrorAction Stop}

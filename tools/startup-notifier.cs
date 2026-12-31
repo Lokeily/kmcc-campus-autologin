@@ -108,7 +108,7 @@ static class StartupNotifier {
             n.Icon=icon;n.Text="校园网助手";n.BalloonTipIcon=ToolTipIcon.Info;
             n.BalloonTipTitle=evidence=="Accepted"?"校园网已自动连接":"校园网连接已确认";
             n.BalloonTipText="网络已正常通畅";n.Visible=true;n.ShowBalloonTip(7000);
-            var time=Stopwatch.StartNew();while(time.ElapsedMilliseconds<8500){Application.DoEvents();Thread.Sleep(100);}n.Visible=false;
+            var time=Stopwatch.StartNew();while(time.ElapsedMilliseconds<8500&&File.Exists(Path.Combine(root,"startup-notify.enabled"))){Application.DoEvents();Thread.Sleep(100);}n.Visible=false;
         }
     }
     static int SelfTest(){
@@ -145,7 +145,7 @@ static class StartupNotifier {
                             bool valid=ValidEvent(current,boot,last,DateTime.UtcNow)&&StringValue(current,"At")==StringValue(ev,"At");
                             bool same=SameCampusAdapter(ev)!=null;
                             if(CanDeliver(File.Exists(marker),valid,same,internet,ShellReady())&&ClaimBoot(claim,boot)){Show(root,StringValue(ev,"Evidence"));return 0;}
-                            Thread.Sleep(10000);
+                            for(int i=0;i<40&&File.Exists(marker);i++)Thread.Sleep(250);
                         }else if(attempts>=2)return 0;
                     }
                     Thread.Sleep(2500);
